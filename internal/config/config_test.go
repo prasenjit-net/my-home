@@ -10,7 +10,7 @@ import (
 func TestLoadFromViper(t *testing.T) {
 	v := viper.New()
 	SetDefaults(v)
-	v.Set("app.name", "Template")
+	v.Set("app.name", "My Home Test")
 	v.Set("server.port", 9090)
 	v.Set("server.readTimeout", "30s")
 
@@ -18,7 +18,7 @@ func TestLoadFromViper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.App.Name != "Template" {
+	if cfg.App.Name != "My Home Test" {
 		t.Fatalf("expected app name override, got %q", cfg.App.Name)
 	}
 	if cfg.Server.Port != 9090 {

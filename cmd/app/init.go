@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/your-org/go-app-template/internal/config"
+	"github.com/prasenjit-net/my-home/internal/config"
 )
 
 var (
@@ -16,7 +16,7 @@ var (
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Write starter config and local development files",
+	Short: "Write my-home configuration and local development files",
 	RunE:  runInit,
 }
 
@@ -36,10 +36,6 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Printf("Initialized project files in %s\n", absPath)
-	fmt.Println("Next steps:")
-	fmt.Println("  1. cp .env.example .env")
-	fmt.Println("  2. make install-deps")
-	fmt.Println("  3. make dev-all")
 
 	return nil
 }

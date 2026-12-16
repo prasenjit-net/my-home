@@ -1,4 +1,4 @@
-import type { ExampleResponse, HealthResponse, MetaResponse } from '../types'
+import type { HealthResponse, MetaResponse } from '../types'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
@@ -21,10 +21,6 @@ async function handleResponse<T>(response: Response): Promise<T> {
 
 export const healthApi = {
   get: async () => handleResponse<HealthResponse>(await fetch(`${API_BASE}/health`)),
-}
-
-export const exampleApi = {
-  get: async () => handleResponse<ExampleResponse>(await fetch(`${API_BASE}/example`)),
 }
 
 export const metaApi = {

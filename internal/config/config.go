@@ -45,10 +45,10 @@ type UIConfig struct {
 func Default() Config {
 	return Config{
 		App: AppConfig{
-			Name:        "Go App Template",
+			Name:        "my-home",
 			Env:         "development",
 			URL:         "http://localhost:8080",
-			Description: "Full-stack starter with an embedded React frontend.",
+			Description: "A personal project for home automation, an AI assistant, and voice conversations.",
 		},
 		Server: ServerConfig{
 			Host:            "0.0.0.0",
@@ -141,10 +141,10 @@ func fileExists(path string) bool {
 }
 
 const DefaultConfigYAML = `app:
-  name: Go App Template
+  name: my-home
   env: development
   url: http://localhost:8080
-  description: Full-stack starter with Go at the repo root and an embedded React UI.
+  description: A personal project for home automation, an AI assistant, and voice conversations.
 
 server:
   host: 0.0.0.0
@@ -162,8 +162,8 @@ ui:
   devProxyURL: http://localhost:5173
 `
 
-const DefaultEnvExample = `APP_ENV=development
-APP_APP_NAME=Go App Template
+const DefaultEnvExample = `APP_APP_ENV=development
+APP_APP_NAME=my-home
 APP_SERVER_HOST=0.0.0.0
 APP_SERVER_PORT=8080
 APP_LOGGING_LEVEL=debug

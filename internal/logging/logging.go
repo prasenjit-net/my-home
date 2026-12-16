@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/your-org/go-app-template/internal/config"
+	"github.com/prasenjit-net/my-home/internal/config"
 )
 
 func New(cfg config.LoggingConfig) *slog.Logger {

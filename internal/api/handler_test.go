@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/your-org/go-app-template/internal/config"
-	"github.com/your-org/go-app-template/internal/version"
+	"github.com/prasenjit-net/my-home/internal/config"
+	"github.com/prasenjit-net/my-home/internal/version"
 )
 
 func TestHealthEndpoint(t *testing.T) {

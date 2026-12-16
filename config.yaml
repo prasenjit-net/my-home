@@ -1,8 +1,8 @@
 app:
-  name: Go App Template
+  name: my-home
   env: development
   url: http://localhost:8080
-  description: Full-stack starter with Go at the repo root and an embedded React UI.
+  description: A personal project for home automation, an AI assistant, and voice conversations.
 
 server:
   host: 0.0.0.0

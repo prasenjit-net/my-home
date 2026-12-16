@@ -11,15 +11,6 @@ export interface HealthResponse {
   documents: string[]
 }
 
-export interface ExampleResponse {
-  title: string
-  summary: string
-  features: string[]
-  quickstart: string[]
-  repository: string
-  frontendDir: string
-}
-
 export interface MetaResponse {
   name: string
   description: string

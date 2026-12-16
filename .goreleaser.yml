@@ -1,4 +1,5 @@
 version: 2
+project_name: my-home
 
 before:
   hooks:
@@ -8,9 +9,9 @@ builds:
   - binary: "{{ .ProjectName }}"
     ldflags:
       - -s -w
-      - -X github.com/your-org/go-app-template/internal/version.Version={{ .Version }}
-      - -X github.com/your-org/go-app-template/internal/version.Commit={{ .Commit }}
-      - -X github.com/your-org/go-app-template/internal/version.BuildDate={{ .Date }}
+      - -X github.com/prasenjit-net/my-home/internal/version.Version={{ .Version }}
+      - -X github.com/prasenjit-net/my-home/internal/version.Commit={{ .Commit }}
+      - -X github.com/prasenjit-net/my-home/internal/version.BuildDate={{ .Date }}
     goos:
       - linux
       - darwin

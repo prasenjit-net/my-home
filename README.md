@@ -1,6 +1,6 @@
 # my-home
 
-my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. Smart-home integrations, the AI assistant, and voice conversations are planned.
+my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. The Voice page tests speech-to-text and text-to-speech before adding a conversational assistant or home automation.
 
 ## Local development
 
@@ -21,6 +21,20 @@ Open the dashboard at [localhost:8080](http://localhost:8080). The Go server pro
 | `make test` | Run Go tests |
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
+
+## Voice proof of concept
+
+Add a Gemini API key to the server's `.env` file.
+
+```dotenv
+GEMINI_API_KEY=your_api_key_here
+```
+
+Start or restart the server, open [localhost:8080/voice](http://localhost:8080/voice), and allow microphone access. Select **Start recording**, speak, then select **Stop recording**. The page shows the transcript and plays the same words back.
+
+The browser streams microphone audio to Go over a WebSocket. Go sends it to Gemini Transcribe Live 1, passes the finalized transcript to Gemini 3.8 Flash-Lite TTS, and returns a WAV reply. Both Gemini calls run entirely on the server. Each turn is limited to 20 seconds of microphone audio. This app does not save recordings or transcripts.
+
+Microphone access requires localhost or HTTPS. For local testing with a Gemini API key, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
 
 ## Build and run
 

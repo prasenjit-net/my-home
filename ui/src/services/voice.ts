@@ -1,5 +1,5 @@
 import captureURL from '../audio/voice-capture.js?url&no-inline'
-import { API_BASE, handleResponse } from './api'
+import { API_BASE, handleResponse, openAPIWebSocket } from './api'
 
 interface VoiceStatus {
   configured: boolean
@@ -97,9 +97,7 @@ export function startVoiceTurn(callbacks: VoiceCallbacks, maxRecordingSeconds: n
     mutedOutput.gain.value = 0
     capture.connect(mutedOutput).connect(context.destination)
 
-    const endpoint = new URL(`${API_BASE}/voice/turn`, window.location.href)
-    endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
-    socket = new WebSocket(endpoint)
+    socket = openAPIWebSocket('/voice/turn')
     socket.binaryType = 'arraybuffer'
 
     capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer | 'flushed'>) => {

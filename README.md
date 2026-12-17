@@ -36,6 +36,21 @@ The browser streams microphone audio to Go over a WebSocket. Go sends it to Gemi
 
 Microphone access requires localhost or HTTPS. For local testing with a Gemini API key, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
 
+## Home Assistant light events proof of concept
+
+In Home Assistant, open your profile’s **Security** tab and create a **Long-lived access token**. Use an account that can read your light entities. [Home Assistant token documentation](https://contributors.home-assistant.io/core/internals/auth-api/#long-lived-access-tokens)
+
+Add the local URL and token to the server’s `.env` file. If the hostname does not resolve from the Go server, use the local IP address.
+
+```dotenv
+HOME_ASSISTANT_URL=http://homeassistant.local:8123
+HOME_ASSISTANT_TOKEN=your_long_lived_access_token
+```
+
+Run `make run`, open [localhost:8080/light-events](http://localhost:8080/light-events), and select **Start stream**. Select **Toggle office desk light** to control `light.office_desk_light`. With the stream running, Home Assistant’s reported state change appears in the event list. The token needs permission to control that entity. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the page and event stream on your machine.
+
+Go connects to Home Assistant’s `/api/websocket`, authenticates, and subscribes to `state_changed`. It forwards only changes for `light.*` entities. The page shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
+
 ## Build and run
 
 ```bash

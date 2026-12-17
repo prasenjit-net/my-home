@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import DashboardPage from './pages/DashboardPage'
+import LightEventsPage from './pages/LightEventsPage'
 import SettingsPage from './pages/SettingsPage'
 import VoicePage from './pages/VoicePage'
 
@@ -11,6 +12,7 @@ function App() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="examples" element={<Navigate to="/dashboard" replace />} />
+        <Route path="light-events" element={<LightEventsPage />} />
         <Route path="voice" element={<VoicePage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

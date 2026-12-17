@@ -19,6 +19,12 @@ export async function handleResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>
 }
 
+export function openAPIWebSocket(path: string) {
+  const endpoint = new URL(`${API_BASE}${path}`, window.location.href)
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+  return new WebSocket(endpoint)
+}
+
 export const healthApi = {
   get: async () => handleResponse<HealthResponse>(await fetch(`${API_BASE}/health`)),
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/prasenjit-net/my-home/internal/config"
+	"github.com/prasenjit-net/my-home/internal/homeassistant"
 	"github.com/prasenjit-net/my-home/internal/version"
 	"github.com/prasenjit-net/my-home/internal/voice"
 )
@@ -19,6 +20,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info) http.
 	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), logger)
 	r.Get("/voice/status", voiceHandler.Status)
 	r.Get("/voice/turn", voiceHandler.Turn)
+	homeAssistant := homeassistant.New(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger)
+	r.Get("/home-assistant/status", homeAssistant.Status)
+	r.Get("/home-assistant/light-events", homeAssistant.Stream)
+	r.Post("/home-assistant/office-desk-light/toggle", homeAssistant.ToggleOfficeDeskLight)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
@@ -30,7 +35,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info) http.
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/turn"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/turn", "/api/home-assistant/status", "/api/home-assistant/light-events", "/api/home-assistant/office-desk-light/toggle"},
 			})
 		})
 	})

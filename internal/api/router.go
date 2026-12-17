@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/prasenjit-net/my-home/internal/agent"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/homeassistant"
 	"github.com/prasenjit-net/my-home/internal/version"
@@ -24,6 +25,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info) http.
 	r.Get("/home-assistant/status", homeAssistant.Status)
 	r.Get("/home-assistant/light-events", homeAssistant.Stream)
 	r.Post("/home-assistant/office-desk-light/toggle", homeAssistant.ToggleOfficeDeskLight)
+	agentHandler := agent.New(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_MODEL"), os.Getenv("AGENT_MCP_SERVERS"), cfg.App.Name, build.Version, logger)
+	r.Route("/agent", agentHandler.Mount)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
@@ -35,7 +38,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info) http.
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/turn", "/api/home-assistant/status", "/api/home-assistant/light-events", "/api/home-assistant/office-desk-light/toggle"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/turn", "/api/home-assistant/status", "/api/home-assistant/light-events", "/api/home-assistant/office-desk-light/toggle", "/api/agent/status", "/api/agent/sessions"},
 			})
 		})
 	})

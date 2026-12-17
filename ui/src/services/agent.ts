@@ -1,0 +1,49 @@
+import { API_BASE, handleResponse } from './api'
+
+interface AgentStatus {
+  configured: boolean
+  model: string
+  nativeTools: string[]
+  mcpServers: string[]
+  error?: string
+}
+
+interface AgentToolCall {
+  name: string
+  source: string
+  ok: boolean
+}
+
+export interface AgentMessage {
+  role: 'user' | 'assistant'
+  text: string
+  tools?: AgentToolCall[]
+  notices?: string[]
+}
+
+export interface AgentSession {
+  id: string
+  messages: AgentMessage[]
+}
+
+const base = `${API_BASE}/agent`
+const sessionURL = (id: string) => `${base}/sessions/${encodeURIComponent(id)}`
+
+export const agentApi = {
+  status: async () => handleResponse<AgentStatus>(await fetch(`${base}/status`)),
+  create: async () => handleResponse<AgentSession>(await fetch(`${base}/sessions`, { method: 'POST' })),
+  get: async (id: string) => {
+    const response = await fetch(sessionURL(id))
+    return response.status === 404 ? null : handleResponse<AgentSession>(response)
+  },
+  send: async ({ id, message }: { id: string; message: string }) =>
+    handleResponse<AgentSession>(await fetch(`${sessionURL(id)}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    })),
+  close: async (id: string) => {
+    const response = await fetch(sessionURL(id), { method: 'DELETE' })
+    if (!response.ok) await handleResponse<never>(response)
+  },
+}

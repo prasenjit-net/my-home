@@ -51,6 +51,25 @@ Run `make run`, open [localhost:8080/light-events](http://localhost:8080/light-e
 
 Go connects to Home Assistant’s `/api/websocket`, authenticates, and subscribes to `state_changed`. It forwards only changes for `light.*` entities. The page shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
 
+## Agent proof of concept
+
+Set the OpenAI API key in the server’s `.env` file. `OPENAI_MODEL` defaults to `gpt-6.1-terra`. Set it to another Responses API model with function calling if needed. [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key) · [Default model](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
+
+```dotenv
+OPENAI_API_KEY=your_api_key_here
+```
+
+Run `make run`, open [localhost:8080/agent](http://localhost:8080/agent), and select **New session**. Try asking for the current time or the app version to exercise the native tools. Expand **Tools used** on a reply to see which tools ran. **Close session** removes its history and cancels an in-flight turn. A session can be reopened by refreshing the same tab and expires after 30 minutes of inactivity. Sessions live in Go memory and expire on server restart.
+
+To add MCP tool servers, set `AGENT_MCP_SERVERS` to a JSON array of named Streamable HTTP endpoints. `tokenEnv` is optional and names a separate server environment variable containing the endpoint’s bearer token. Use endpoints you trust to execute tool calls and return data to the model. [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
+
+```dotenv
+AGENT_MCP_SERVERS='[{"name":"local-tools","url":"http://127.0.0.1:8000/mcp"},{"name":"private-tools","url":"https://mcp.example.com/mcp","tokenEnv":"PRIVATE_MCP_TOKEN"}]'
+PRIVATE_MCP_TOKEN=your_optional_mcp_token_here
+```
+
+The browser talks to Go. Go calls the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. OpenAI requests use `store: false` and Go replays the session context for each turn. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+
 ## Build and run
 
 ```bash

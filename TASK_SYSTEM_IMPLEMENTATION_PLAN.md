@@ -5,7 +5,7 @@
 | Phase | Branch | Base | Status |
 | --- | --- | --- | --- |
 | 0 · Design and delivery plan | `tasks/00-design` | `main` | **Done** |
-| 1 · Definitions and planning rules | `tasks/01-definitions` | `tasks/00-design` | Pending |
+| 1 · Definitions and planning rules | `tasks/01-definitions` | `tasks/00-design` | **Done** |
 | 2 · Durable store and admission | `tasks/02-storage` | `tasks/01-definitions` | Pending |
 | 3 · Shared Home Assistant client and worker | `tasks/03-runtime` | `tasks/02-storage` | Pending |
 | 4 · Agent authoring and monitoring | `tasks/04-first-slice` | `tasks/03-runtime` | Pending |
@@ -56,3 +56,4 @@
 Record commands and results here as each phase is completed. Run all tests applicable to the changed layers before marking a phase done. Use localhost mocks and fake clocks for tests that could otherwise change a real Home Assistant device.
 
 - Phase 0 · Parsed the revised YAML example with Ruby YAML and verified Markdown whitespace and the PR bases.
+- Phase 1 · `go test -race ./internal/tasks`, `go vet ./internal/tasks`, and `make test` passed.

@@ -1,0 +1,58 @@
+# Task system implementation plan
+
+[TASK_SYSTEM_DESIGN.md](TASK_SYSTEM_DESIGN.md) defines the task behavior. This plan splits the work into stacked pull requests. Each PR targets the preceding branch. Review and merge from the bottom of the stack upward. A phase is **Done** when its acceptance checks pass and its completion evidence is recorded here. Review and merge status are tracked in GitHub.
+
+| Phase | Branch | Base | Status |
+| --- | --- | --- | --- |
+| 0 · Design and delivery plan | `tasks/00-design` | `main` | **Done** |
+| 1 · Definitions and planning rules | `tasks/01-definitions` | `tasks/00-design` | Pending |
+| 2 · Durable store and admission | `tasks/02-storage` | `tasks/01-definitions` | Pending |
+| 3 · Shared Home Assistant client and worker | `tasks/03-runtime` | `tasks/02-storage` | Pending |
+| 4 · Agent authoring and monitoring | `tasks/04-first-slice` | `tasks/03-runtime` | Pending |
+| 5 · Recurring and event-driven tasks | `tasks/05-recurrence` | `tasks/04-first-slice` | Pending |
+| 6 · Revisions and extended composition | `tasks/06-composition` | `tasks/05-recurrence` | Pending |
+
+## Phase 0 · Design and delivery plan
+
+- Commit the revised design and this implementation plan.
+- Check the YAML example, phase dependency order, and Markdown whitespace.
+
+## Phase 1 · Definitions and planning rules
+
+- Add the v1 definition decoder and field-level validation for immediate and timed-once triggers, typed Home Assistant inputs, conditions, light service steps, and nested `if` steps.
+- Implement deterministic three-valued condition evaluation and activation-time clock planning. Use the task gate to decide eligibility separately from step conditions. Keep the draft definition's relative delay intact until activation.
+- Verify strict decoding, invalid action targets, invalid input references, unavailable values, the late grace boundary, and relative trigger resolution with fixed timestamps.
+
+## Phase 2 · Durable store and admission
+
+- Implement numbered embedded migrations and a SQLite store with foreign keys, WAL, busy timeout, and serialized writes. Add task configuration defaults.
+- Persist task revisions and provenance, occurrences, run claims, step attempts, and execution summaries. Add atomic creation, admission, and cancellation operations. Keep immediate creation and its occurrence in one transaction. Validate admission against the task gate snapshot and store suppression evidence without consuming a run.
+- Verify migrations on clean and existing files, refusal to open a newer schema, restart recovery, duplicate operations, concurrency, and count budget behavior. Cross-build with CGO disabled.
+
+## Phase 3 · Shared Home Assistant client and worker
+
+- Extract the Home Assistant client and bootstrap one WebSocket subscription. Keep its cache unsynced until the initial state snapshot and buffered events have been reconciled. Fan out light events to the existing page.
+- Add scheduler and worker lifecycle under `server.App`. Evaluate the gate again at claim time, record guarded steps, and dispatch registered light commands through the adapter. Recheck allowlists and handle interruption and ambiguous dispatch.
+- Use a fake Home Assistant server and a controlled clock for reconnect, missed timers, gate rechecks, cancellation, and recovery. Keep existing light event and toggle behavior covered.
+
+## Phase 4 · Agent authoring and monitoring
+
+- Add entity discovery, preview tokens, create, list, get, and cancel tools. Carry owner/session provenance and turn operation keys from Go. Preserve committed tool results across a failed LLM follow-up, and qualify equivalent recent creations as possible duplicates.
+- Add the Tasks list, task and run detail views, lifecycle controls, connectivity, and failure acknowledgement. Apply origin protection to mutations. Keep authoring in the Agent page.
+- Verify the full first slice with mock OpenAI and Home Assistant. Create a delayed task in chat, close the chat, restart the runtime, observe exactly one run, and check its trace. Also verify failed-turn resubmission, missed timed work, frontend lint, build, and browser flows.
+
+## Phase 5 · Recurring and event-driven tasks
+
+- Add intervals, daily and weekly calendar schedules, typed Home Assistant transition triggers, cooldowns, queued execution, stop limits, thermostat actions, and the remaining conditional blocks.
+- Check reconnect gaps, event deduplication, daylight-saving boundaries, gate suppression with a count limit, exclusive cutoffs, and mixed trigger sets.
+
+## Phase 6 · Revisions and extended composition
+
+- Add revision and copy tools, reusable templates, dry runs, and persistent waits or bounded repeats. Deliver problem notifications through configured Home Assistant actions.
+- Check pinned run revisions, wait recovery, template validation, and notification failure handling. Implement parallel or restart execution only after their conflict semantics are specified.
+
+## Verification log
+
+Record commands and results here as each phase is completed. Run all tests applicable to the changed layers before marking a phase done. Use localhost mocks and fake clocks for tests that could otherwise change a real Home Assistant device.
+
+- Phase 0 · Parsed the revised YAML example with Ruby YAML and verified Markdown whitespace and the PR bases.

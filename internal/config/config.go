@@ -15,6 +15,7 @@ type Config struct {
 	Server  ServerConfig  `mapstructure:"server" yaml:"server"`
 	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
 	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
+	Tasks   TasksConfig   `mapstructure:"tasks" yaml:"tasks"`
 }
 
 type AppConfig struct {
@@ -42,6 +43,14 @@ type UIConfig struct {
 	DevProxyURL string `mapstructure:"devProxyURL" yaml:"devProxyURL"`
 }
 
+type TasksConfig struct {
+	DatabasePath    string        `mapstructure:"database_path" yaml:"database_path"`
+	AllowedActions  []string      `mapstructure:"allowed_actions" yaml:"allowed_actions"`
+	AllowedEntities []string      `mapstructure:"allowed_entities" yaml:"allowed_entities"`
+	LateGrace       time.Duration `mapstructure:"late_grace" yaml:"late_grace"`
+	ShutdownDrain   time.Duration `mapstructure:"shutdown_drain" yaml:"shutdown_drain"`
+}
+
 func Default() Config {
 	return Config{
 		App: AppConfig{
@@ -64,6 +73,13 @@ func Default() Config {
 		},
 		UI: UIConfig{
 			DevProxyURL: "http://localhost:5173",
+		},
+		Tasks: TasksConfig{
+			DatabasePath:    "data/my-home.db",
+			AllowedActions:  []string{"light.turn_on", "light.turn_off", "climate.set_temperature"},
+			AllowedEntities: []string{"light.*", "climate.*"},
+			LateGrace:       15 * time.Minute,
+			ShutdownDrain:   10 * time.Second,
 		},
 	}
 }
@@ -92,6 +108,11 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("logging.level", defaults.Logging.Level)
 	v.SetDefault("logging.format", defaults.Logging.Format)
 	v.SetDefault("ui.devProxyURL", defaults.UI.DevProxyURL)
+	v.SetDefault("tasks.database_path", defaults.Tasks.DatabasePath)
+	v.SetDefault("tasks.allowed_actions", defaults.Tasks.AllowedActions)
+	v.SetDefault("tasks.allowed_entities", defaults.Tasks.AllowedEntities)
+	v.SetDefault("tasks.late_grace", defaults.Tasks.LateGrace)
+	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
 }
 
 func Load(v *viper.Viper) (Config, error) {
@@ -160,6 +181,13 @@ logging:
 
 ui:
   devProxyURL: http://localhost:5173
+
+tasks:
+  database_path: data/my-home.db
+  allowed_actions: [light.turn_on, light.turn_off, climate.set_temperature]
+  allowed_entities: ["light.*", "climate.*"]
+  late_grace: 15m
+  shutdown_drain: 10s
 `
 
 const DefaultEnvExample = `APP_APP_ENV=development

@@ -2,15 +2,16 @@
 
 [TASK_SYSTEM_DESIGN.md](TASK_SYSTEM_DESIGN.md) defines the task behavior. This plan splits the work into stacked pull requests. Each PR targets the preceding branch. Review and merge from the bottom of the stack upward. A phase is **Done** when its acceptance checks pass and its completion evidence is recorded here. Review and merge status are tracked in GitHub.
 
+The stack is limited to five implementation phases. Phase 0 only adds documents. Revisions and extended composition, design delivery step 3, are follow-up work after the stack merges. They are listed under [Follow-up](#follow-up-revisions-and-extended-composition).
+
 | Phase | Branch | Base | Status |
 | --- | --- | --- | --- |
 | 0 · Design and delivery plan | `tasks/00-design` | `main` | **Done** |
 | 1 · Definitions and planning rules | `tasks/01-definitions` | `tasks/00-design` | **Done** |
 | 2 · Durable store and admission | `tasks/02-storage` | `tasks/01-definitions` | **Done** |
-| 3 · Shared Home Assistant client and worker | `tasks/03-runtime` | `tasks/02-storage` | Pending |
+| 3 · Shared Home Assistant client and worker | `tasks/03-runtime` | `tasks/02-storage` | **Done** |
 | 4 · Agent authoring and monitoring | `tasks/04-first-slice` | `tasks/03-runtime` | Pending |
 | 5 · Recurring and event-driven tasks | `tasks/05-recurrence` | `tasks/04-first-slice` | Pending |
-| 6 · Revisions and extended composition | `tasks/06-composition` | `tasks/05-recurrence` | Pending |
 
 ## Phase 0 · Design and delivery plan
 
@@ -46,7 +47,9 @@
 - Add intervals, daily and weekly calendar schedules, typed Home Assistant transition triggers, cooldowns, queued execution, stop limits, thermostat actions, and the remaining conditional blocks.
 - Check reconnect gaps, event deduplication, daylight-saving boundaries, gate suppression with a count limit, exclusive cutoffs, and mixed trigger sets.
 
-## Phase 6 · Revisions and extended composition
+## Follow-up · Revisions and extended composition
+
+This work is outside the five-phase stack and starts from `main` once the stack merges.
 
 - Add revision and copy tools, reusable templates, dry runs, and persistent waits or bounded repeats. Deliver problem notifications through configured Home Assistant actions.
 - Check pinned run revisions, wait recovery, template validation, and notification failure handling. Implement parallel or restart execution only after their conflict semantics are specified.
@@ -58,3 +61,4 @@ Record commands and results here as each phase is completed. Run all tests appli
 - Phase 0 · Parsed the revised YAML example with Ruby YAML and verified Markdown whitespace and the PR bases.
 - Phase 1 · `go test -race ./internal/tasks`, `go vet ./internal/tasks`, and `make test` passed.
 - Phase 2 · `make test`, `make lint`, and `go test -race ./internal/tasks ./internal/config` passed. Cross-compiled the task tests for Linux ARM64 with `CGO_ENABLED=0`. SQLite tests cover reopening the database, refusing a newer schema, deduplicating authoring and admission, preserving the once budget on suppression, cancellation, and recovering runs with or without a recorded step attempt.
+- Phase 3 · `go test -race ./internal/...`, `make lint`, and `make test` passed, and the race-enabled task tests passed five consecutive runs. Cross-built the binary for Linux ARM64 and the task tests for Windows AMD64 with `CGO_ENABLED=0`. A fake Home Assistant server (`internal/homeassistant/hatest`) covers the shared subscription, resync after a dropped connection without synthesized transitions, rejected tokens, the Light Events feed, the office light toggle, and definite versus ambiguous service failures. Runtime tests with a controlled clock cover exactly one run across a restart, a timer missed beyond its grace window, the gate waiting for cache sync, gate recheck skips, rejected and ambiguous actions, an allowlist narrowed after creation blocking the task, cancellation between steps, and drain abandonment reconciled by the next process against device state. `my-home serve` started the runtime, served the status route, and shut down cleanly on SIGINT.

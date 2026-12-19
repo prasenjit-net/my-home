@@ -16,6 +16,18 @@ type Run struct {
 	State        string     `json:"state"`
 	Definition   Definition `json:"-"`
 	OccurrenceID int64      `json:"occurrence_id"`
+	TriggerID    string     `json:"trigger_id"`
+	Snapshot     Snapshot   `json:"-"`
+	Gate         Truth      `json:"-"`
+}
+
+// TraceEntry records one decision or action inside a run.
+type TraceEntry struct {
+	StepID string    `json:"step_id,omitempty"`
+	Kind   string    `json:"kind"`
+	Result string    `json:"result"`
+	Detail string    `json:"detail,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 type StepAttempt struct {
@@ -33,15 +45,22 @@ func (s *Store) Run(ctx context.Context, id string) (Run, error) {
 func getRun(ctx context.Context, db queryer, id string) (Run, error) {
 	var run Run
 	var raw string
+	var snapshot, gate sql.NullString
 	err := db.QueryRowContext(ctx, `
-		SELECT r.id, o.task_id, o.revision, r.state, r.occurrence_id, rev.definition
+		SELECT r.id, o.task_id, o.revision, o.trigger_id, r.state, r.occurrence_id, rev.definition, r.snapshot, r.gate_result
 		FROM runs r JOIN occurrences o ON o.id = r.occurrence_id
 		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
-		WHERE r.id = ?`, id).Scan(&run.ID, &run.TaskID, &run.Revision, &run.State, &run.OccurrenceID, &raw)
+		WHERE r.id = ?`, id).Scan(&run.ID, &run.TaskID, &run.Revision, &run.TriggerID, &run.State, &run.OccurrenceID, &raw, &snapshot, &gate)
 	if err != nil {
 		return Run{}, err
 	}
-	err = json.Unmarshal([]byte(raw), &run.Definition)
+	if err := json.Unmarshal([]byte(raw), &run.Definition); err != nil {
+		return Run{}, err
+	}
+	run.Gate = Truth(gate.String)
+	if snapshot.Valid {
+		err = json.Unmarshal([]byte(snapshot.String), &run.Snapshot)
+	}
 	return run, err
 }
 
@@ -181,7 +200,7 @@ func (s *Store) Cancel(ctx context.Context, id string, now time.Time) error {
 	return tx.Commit()
 }
 
-func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapshot Snapshot, gate Truth, now time.Time) error {
+func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapshot Snapshot, gate Truth, trace []TraceEntry, now time.Time) error {
 	switch state {
 	case "succeeded", "skipped", "failed", "partial", "cancelled", "uncertain":
 	default:
@@ -191,15 +210,22 @@ func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapsh
 	if err != nil {
 		return err
 	}
+	if trace == nil {
+		trace = []TraceEntry{}
+	}
+	steps, err := json.Marshal(trace)
+	if err != nil {
+		return err
+	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `
-		UPDATE runs SET state = ?, outcome = ?, snapshot = ?, gate_result = ?, completed_at = ?
+		UPDATE runs SET state = ?, outcome = ?, snapshot = ?, gate_result = ?, trace = ?, completed_at = ?
 		WHERE id = ? AND state IN ('running', 'interrupted')`,
-		state, outcome, string(data), gate, timestamp(now), runID)
+		state, outcome, string(data), gate, string(steps), timestamp(now), runID)
 	if err != nil {
 		return err
 	}
@@ -263,4 +289,55 @@ func (s *Store) Attempts(ctx context.Context, runID string) ([]StepAttempt, erro
 		attempts = append(attempts, step)
 	}
 	return attempts, rows.Err()
+}
+
+// Begin records the input snapshot and gate recheck taken when a worker starts
+// a run, so an interrupted run resumes against the same values.
+func (s *Store) Begin(ctx context.Context, runID string, snapshot Snapshot, gate Truth) error {
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	result, err := s.writer.ExecContext(ctx, `
+		UPDATE runs SET snapshot = ?, gate_result = ? WHERE id = ? AND state = 'running'`,
+		string(data), gate, runID)
+	if err != nil {
+		return err
+	}
+	return requireChanged(result)
+}
+
+// Resume claims an interrupted run for this process after reconciliation.
+func (s *Store) Resume(ctx context.Context, runID, bootID string, now time.Time) (Run, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return Run{}, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `
+		UPDATE runs SET state = 'running', claimed_by = ?, claimed_at = ? WHERE id = ? AND state = 'interrupted'`,
+		bootID, timestamp(now), runID)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := requireChanged(result); err != nil {
+		return Run{}, err
+	}
+	run, err := getRun(ctx, tx, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	return run, tx.Commit()
+}
+
+// Block stops a task from admitting or starting work until it is revised or
+// resumed after a recheck.
+func (s *Store) Block(ctx context.Context, taskID, reason string) error {
+	result, err := s.writer.ExecContext(ctx, `
+		UPDATE tasks SET state = 'blocked', state_reason = ?
+		WHERE id = ? AND state IN ('active', 'paused', 'draining')`, reason, taskID)
+	if err != nil {
+		return err
+	}
+	return requireChanged(result)
 }

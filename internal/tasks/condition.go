@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"time"
 )
 
 type Truth string
@@ -19,8 +20,12 @@ const (
 type Snapshot map[string]Observation
 
 type Observation struct {
-	Available bool `json:"available"`
-	Value     any  `json:"value"`
+	Available   bool       `json:"available"`
+	Value       any        `json:"value"`
+	Reason      string     `json:"reason,omitempty"`
+	CapturedAt  *time.Time `json:"captured_at,omitempty"`
+	LastChanged *time.Time `json:"last_changed,omitempty"`
+	LastUpdated *time.Time `json:"last_updated,omitempty"`
 }
 
 func validateCondition(condition *Condition, path string, inputs map[string]Input, depth int) error {

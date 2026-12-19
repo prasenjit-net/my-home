@@ -34,8 +34,9 @@ type Task struct {
 }
 
 type DueOccurrence struct {
-	ID     int64
-	TaskID string
+	ID         int64
+	TaskID     string
+	Definition Definition
 	ClockOccurrence
 }
 
@@ -194,8 +195,9 @@ func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]DueOccurre
 		return nil, fmt.Errorf("due occurrence limit must be between 1 and 256")
 	}
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT o.id, o.task_id, o.trigger_id, o.due_at, o.expires_at
+		SELECT o.id, o.task_id, o.trigger_id, o.due_at, o.expires_at, rev.definition
 		FROM occurrences o JOIN tasks t ON t.id = o.task_id
+		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
 		WHERE o.outcome = 'planned' AND t.state = 'active' AND o.due_at <= ?
 		ORDER BY o.due_at, o.id LIMIT ?`, timestamp(now), limit)
 	if err != nil {
@@ -205,9 +207,12 @@ func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]DueOccurre
 	var due []DueOccurrence
 	for rows.Next() {
 		var occurrence DueOccurrence
-		var at string
+		var at, definition string
 		var expiry sql.NullString
-		if err := rows.Scan(&occurrence.ID, &occurrence.TaskID, &occurrence.TriggerID, &at, &expiry); err != nil {
+		if err := rows.Scan(&occurrence.ID, &occurrence.TaskID, &occurrence.TriggerID, &at, &expiry, &definition); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(definition), &occurrence.Definition); err != nil {
 			return nil, err
 		}
 		occurrence.DueAt, err = time.Parse(dbTime, at)

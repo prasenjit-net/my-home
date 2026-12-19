@@ -14,12 +14,13 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+// readyWait bounds how long a browser stream waits for the shared connection.
+var readyWait = 10 * time.Second
+
+// Handler serves the Light Events page from the shared client.
 type Handler struct {
-	endpoint    *url.URL
-	accessToken string
-	setupError  string
-	logger      *slog.Logger
-	client      *http.Client
+	client *Client
+	logger *slog.Logger
 }
 
 type streamMessage struct {
@@ -28,40 +29,19 @@ type streamMessage struct {
 	Error string       `json:"error,omitempty"`
 }
 
-func New(baseURL, accessToken string, logger *slog.Logger) *Handler {
-	h := &Handler{
-		accessToken: strings.TrimSpace(accessToken),
-		logger:      logger,
-		client: &http.Client{
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-	}
-	switch {
-	case strings.TrimSpace(baseURL) == "" || h.accessToken == "":
-		h.setupError = "Set HOME_ASSISTANT_URL and HOME_ASSISTANT_TOKEN in the server’s .env file, then restart it."
-	default:
-		endpoint, err := websocketEndpoint(baseURL)
-		if err != nil {
-			h.setupError = err.Error()
-		} else {
-			h.endpoint = endpoint
-		}
-	}
-	return h
+func NewHandler(client *Client, logger *slog.Logger) *Handler {
+	return &Handler{client: client, logger: logger}
 }
 
 func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(struct {
-		Configured bool   `json:"configured"`
-		Error      string `json:"error,omitempty"`
-	}{h.setupError == "", h.setupError})
+	_ = json.NewEncoder(w).Encode(h.client.Status())
 }
 
 func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) {
-	if h.setupError != "" {
-		http.Error(w, h.setupError, http.StatusServiceUnavailable)
+	if h.client.setupError != "" {
+		http.Error(w, h.client.setupError, http.StatusServiceUnavailable)
 		return
 	}
 
@@ -72,42 +52,58 @@ func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) {
 	defer browser.CloseNow()
 	ctx := browser.CloseRead(r.Context())
 
-	upstream, err := h.subscribe(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		h.logger.Warn("home assistant subscription failed", "error", err)
-		message := "Could not subscribe to Home Assistant. Check its URL and that the server can reach it."
-		switch {
-		case errors.Is(err, errAuthRejected):
-			message = "Home Assistant rejected the token. Check HOME_ASSISTANT_TOKEN."
-		case errors.Is(err, errSubscriptionRejected):
-			message = "Home Assistant refused the subscription. Check that the token can read state changes."
-		}
-		_ = sendToBrowser(ctx, browser, streamMessage{Type: "error", Error: message})
-		_ = browser.Close(websocket.StatusInternalError, "")
-		return
-	}
-	defer upstream.CloseNow()
+	events, unsubscribe := h.client.Subscribe(256)
+	defer unsubscribe()
 
+	if status := h.client.Status(); !status.Connected {
+		timer := time.NewTimer(readyWait)
+		defer timer.Stop()
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				message := h.client.Status().Error
+				if message == "" {
+					message = "Could not subscribe to Home Assistant. Check its URL and that the server can reach it."
+				}
+				_ = sendToBrowser(ctx, browser, streamMessage{Type: "error", Error: message})
+				_ = browser.Close(websocket.StatusInternalError, "")
+				return
+			case event, ok := <-events:
+				if !ok {
+					return
+				}
+				if event.Type == "status" && event.Status.Connected {
+					break wait
+				}
+			}
+		}
+	}
 	if err := sendToBrowser(ctx, browser, streamMessage{Type: "ready"}); err != nil {
 		return
 	}
 
 	for {
-		var message upstreamMessage
-		if err := wsjson.Read(ctx, upstream, &message); err != nil {
-			if ctx.Err() == nil {
-				h.logger.Warn("home assistant stream ended", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-events:
+			if !ok {
+				_ = sendToBrowser(ctx, browser, streamMessage{Type: "error", Error: "The light feed fell behind. Start the stream to reconnect."})
+				_ = browser.Close(websocket.StatusGoingAway, "")
+				return
+			}
+			if event.Type == "status" && !event.Status.Connected {
 				_ = sendToBrowser(ctx, browser, streamMessage{Type: "error", Error: "The Home Assistant connection ended. Start the stream to reconnect."})
 				_ = browser.Close(websocket.StatusGoingAway, "")
-			}
-			return
-		}
-		if change := message.lightChange(); change != nil {
-			if err := sendToBrowser(ctx, browser, streamMessage{Type: "light", Light: change}); err != nil {
 				return
+			}
+			if change := lightChangeFrom(event); change != nil {
+				if err := sendToBrowser(ctx, browser, streamMessage{Type: "light", Light: change}); err != nil {
+					return
+				}
 			}
 		}
 	}

@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -19,6 +22,8 @@ import (
 
 	"github.com/prasenjit-net/my-home/internal/api"
 	"github.com/prasenjit-net/my-home/internal/config"
+	"github.com/prasenjit-net/my-home/internal/homeassistant"
+	"github.com/prasenjit-net/my-home/internal/tasks"
 	"github.com/prasenjit-net/my-home/internal/version"
 )
 
@@ -27,15 +32,76 @@ type Options struct {
 	UIFS    fs.FS
 }
 
+// App owns the long-lived components: the Home Assistant client, the task
+// store, and the task runtime. Construct it once, call Start before serving
+// requests, and Stop after the HTTP server has shut down.
 type App struct {
 	cfg     config.Config
 	logger  *slog.Logger
 	build   version.Info
 	options Options
+
+	home      *homeassistant.Client
+	store     *tasks.Store
+	runtime   *tasks.Runtime
+	stopHome  context.CancelFunc
+	homeDone  chan struct{}
+	isStarted bool
 }
 
 func New(cfg config.Config, logger *slog.Logger, build version.Info, options Options) (*App, error) {
-	return &App{cfg: cfg, logger: logger, build: build, options: options}, nil
+	return &App{
+		cfg: cfg, logger: logger, build: build, options: options,
+		home: homeassistant.NewClient(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger),
+	}, nil
+}
+
+// Start connects to Home Assistant, opens the task database, and starts the
+// task runtime, which recovers interrupted runs before admitting new work.
+func (a *App) Start(ctx context.Context) error {
+	if a.isStarted {
+		return errors.New("app already started")
+	}
+	store, err := tasks.OpenStore(ctx, a.cfg.Tasks.DatabasePath)
+	if err != nil {
+		return fmt.Errorf("open task database: %w", err)
+	}
+	homeCtx, stopHome := context.WithCancel(context.Background())
+	homeDone := make(chan struct{})
+	go func() {
+		defer close(homeDone)
+		a.home.Run(homeCtx)
+	}()
+	runtime, err := tasks.NewRuntime(tasks.RuntimeOptions{
+		Store: store, Home: &homeAdapter{client: a.home},
+		Allow:     tasks.Allowlist{Actions: a.cfg.Tasks.AllowedActions, Entities: a.cfg.Tasks.AllowedEntities},
+		LateGrace: a.cfg.Tasks.LateGrace, Drain: a.cfg.Tasks.ShutdownDrain, Settle: 2 * time.Second,
+		Logger: a.logger.With("component", "tasks"),
+	})
+	if err == nil {
+		err = runtime.Start(ctx)
+	}
+	if err != nil {
+		stopHome()
+		<-homeDone
+		store.Close()
+		return fmt.Errorf("start task runtime: %w", err)
+	}
+	a.store, a.runtime, a.stopHome, a.homeDone, a.isStarted = store, runtime, stopHome, homeDone, true
+	return nil
+}
+
+// Stop drains the task runtime within the configured period, then closes the
+// Home Assistant connection and the task database.
+func (a *App) Stop(ctx context.Context) error {
+	if !a.isStarted {
+		return nil
+	}
+	a.isStarted = false
+	runtimeErr := a.runtime.Stop(ctx)
+	a.stopHome()
+	<-a.homeDone
+	return errors.Join(runtimeErr, a.store.Close())
 }
 
 func (a *App) Handler() http.Handler {
@@ -46,7 +112,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home}))
 
 	if a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != "" {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

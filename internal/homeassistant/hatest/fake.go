@@ -31,17 +31,18 @@ type Server struct {
 	*httptest.Server
 	t testing.TB
 
-	mu            sync.Mutex
-	serviceStatus int
-	serviceDelay  time.Duration
-	holdStates    bool
-	states        map[string]state
-	clock         time.Time
-	calls         []Call
-	conns         map[*websocket.Conn]int
-	connections   int
-	release       chan struct{}
-	changed       chan struct{}
+	mu              sync.Mutex
+	serviceStatus   int
+	serviceDelay    time.Duration
+	holdStates      bool
+	temperatureUnit string
+	states          map[string]state
+	clock           time.Time
+	calls           []Call
+	conns           map[*websocket.Conn]int
+	connections     int
+	release         chan struct{}
+	changed         chan struct{}
 }
 
 type state struct {
@@ -239,6 +240,15 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": success})
 			s.mu.Unlock()
+		case "get_config":
+			s.mu.Lock()
+			unit := s.temperatureUnit
+			if unit == "" {
+				unit = "°C"
+			}
+			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": true,
+				"result": map[string]any{"unit_system": map[string]string{"temperature": unit}}})
+			s.mu.Unlock()
 		case "get_states":
 			s.mu.Lock()
 			hold, release := s.holdStates, s.release
@@ -290,6 +300,22 @@ func (s *Server) service(w http.ResponseWriter, r *http.Request) {
 	if s.serviceStatus != 0 && s.serviceStatus != http.StatusOK {
 		http.Error(w, "refused", s.serviceStatus)
 		return
+	}
+	if call.Domain == "climate" && call.Service == "set_temperature" {
+		for _, target := range targets(data["entity_id"]) {
+			current := s.states[target]
+			attributes := maps.Clone(current.Attributes)
+			for _, name := range []string{"temperature", "target_temp_low", "target_temp_high"} {
+				if value, ok := data[name]; ok {
+					attributes[name] = value
+				}
+			}
+			next := current.State
+			if mode, ok := data["hvac_mode"].(string); ok {
+				next = mode
+			}
+			s.setLocked(target, next, attributes)
+		}
 	}
 	if call.Domain == "light" {
 		for _, target := range targets(data["entity_id"]) {
@@ -345,4 +371,11 @@ func (s *Server) HoldStates() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.holdStates = true
+}
+
+// SetTemperatureUnit sets the unit reported by get_config. The default is °C.
+func (s *Server) SetTemperatureUnit(unit string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.temperatureUnit = unit
 }

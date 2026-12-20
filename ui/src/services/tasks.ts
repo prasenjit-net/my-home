@@ -41,6 +41,7 @@ export interface Occurrence {
   outcome: string
   decided_at?: string
   snapshot?: Snapshot
+  trigger_data?: { entity_id?: string; from?: string; to?: string; time_fired?: string }
   run_id?: string
   run_state?: string
   run_outcome?: string
@@ -147,6 +148,10 @@ export const outcomeLabels: Record<string, string> = {
   gate_false: 'suppressed (gate)',
   gate_indeterminate: 'suppressed (gate unknown)',
   after_stop: 'after stop',
+  overlap: 'suppressed (overlap)',
+  cooldown: 'suppressed (cooldown)',
+  triggers_exhausted: 'triggers exhausted',
+  max_runs: 'run limit reached',
   gate_recheck_false: 'skipped (gate recheck)',
   gate_recheck_indeterminate: 'skipped (gate unknown)',
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -83,13 +84,33 @@ func (s *Store) Close() error {
 	return writeErr
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+// migrate applies embedded migrations in one transaction. Foreign keys are
+// disabled for the duration, as SQLite requires for table rebuilds, and
+// checked before commit.
+func migrate(ctx context.Context, db *sql.DB) error { return migrateTo(ctx, db, 0) }
+
+// migrateTo applies migrations up to version target, or all of them when
+// target is 0. Tests use a target to build databases of an older version.
+func migrateTo(ctx context.Context, db *sql.DB, target int) error {
 	files, err := migrations.ReadDir("migrations")
 	if err != nil {
 		return err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name() < files[j].Name() })
-	tx, err := db.BeginTx(ctx, nil)
+	latest := len(files)
+	if target > 0 && target < len(files) {
+		files = files[:target]
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON")
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -101,8 +122,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		return err
 	}
+	if version > latest {
+		return fmt.Errorf("task database version %d is newer than this binary (%d)", version, latest)
+	}
 	if version > len(files) {
-		return fmt.Errorf("task database version %d is newer than this binary (%d)", version, len(files))
+		return nil
 	}
 	for i, file := range files[version:] {
 		sqlText, err := migrations.ReadFile("migrations/" + file.Name())
@@ -115,6 +139,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES (?)`, version+i+1); err != nil {
 			return err
 		}
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	violation := rows.Next()
+	rows.Close()
+	if violation {
+		return errors.New("task migration left foreign key violations")
 	}
 	return tx.Commit()
 }

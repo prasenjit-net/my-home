@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
 )
@@ -40,6 +41,8 @@ type Runtime struct {
 	bootID string
 	wake   chan struct{}
 	work   chan struct{}
+	// refresh asks the event loop to reload which tasks watch which entities.
+	refresh chan struct{}
 
 	mu           sync.Mutex
 	started      bool
@@ -78,7 +81,7 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 	}
 	return &Runtime{
 		opts: opts, bootID: rand.Text(),
-		wake: make(chan struct{}, 1), work: make(chan struct{}, opts.Workers),
+		wake: make(chan struct{}, 1), work: make(chan struct{}, opts.Workers), refresh: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -113,6 +116,13 @@ func (r *Runtime) Start(ctx context.Context) error {
 		for range r.opts.Workers {
 			r.wg.Add(1)
 			go r.worker(claimCtx, workCtx)
+		}
+		if source, ok := r.opts.Home.(EventSource); ok {
+			r.wg.Add(1)
+			go func() {
+				defer r.wg.Done()
+				r.events(claimCtx, source)
+			}()
 		}
 		r.scheduler(claimCtx)
 	}()
@@ -163,6 +173,10 @@ func (r *Runtime) Wake() {
 	case r.wake <- struct{}{}:
 	default:
 	}
+	select {
+	case r.refresh <- struct{}{}:
+	default:
+	}
 	r.signalWorkers()
 }
 
@@ -194,6 +208,9 @@ func (r *Runtime) scheduler(ctx context.Context) {
 // for the state cache to sync, until its grace window would expire.
 func (r *Runtime) schedule(ctx context.Context) {
 	now := r.now()
+	if err := r.opts.Store.ApplyCutoffs(ctx, now); err != nil && ctx.Err() == nil {
+		r.opts.Logger.Error("apply task cutoffs", "error", err)
+	}
 	due, err := r.opts.Store.Due(ctx, now, 64)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -207,7 +224,7 @@ func (r *Runtime) schedule(ctx context.Context) {
 			continue
 		}
 		snapshot := Capture(r.opts.Home, occurrence.Definition.Inputs, now)
-		result, err := r.opts.Store.Admit(ctx, occurrence.ID, now, snapshot)
+		result, err := r.opts.Store.AdmitClock(ctx, occurrence.ID, now, r.opts.LateGrace, snapshot)
 		if err != nil {
 			if ctx.Err() == nil && !errors.Is(err, ErrTaskState) {
 				r.opts.Logger.Error("admit task occurrence", "task_id", occurrence.TaskID, "error", err)
@@ -269,8 +286,9 @@ type stepResult struct {
 }
 
 type stepRequest struct {
-	Service string   `json:"service"`
-	Targets []string `json:"targets"`
+	Service string         `json:"service"`
+	Targets []string       `json:"targets"`
+	Data    map[string]any `json:"data,omitempty"`
 }
 
 type execution struct {
@@ -317,7 +335,7 @@ func (r *Runtime) execute(ctx context.Context, run Run, resumed bool) {
 		if ctx.Err() != nil {
 			return
 		}
-		e.snapshot = Capture(r.opts.Home, run.Definition.Inputs, r.now())
+		e.snapshot = WithTrigger(Capture(r.opts.Home, run.Definition.Inputs, r.now()), run.TriggerID)
 		gate = Evaluate(run.Definition.Condition, e.snapshot)
 		if err := r.opts.Store.Begin(store, run.ID, e.snapshot, gate); err != nil {
 			r.opts.Logger.Error("begin task run", "run_id", run.ID, "error", err)
@@ -391,6 +409,24 @@ func (e *execution) steps(steps []Step) bool {
 			if e.steps(body) {
 				return true
 			}
+		case "choose":
+			chosen, body := "default", step.Default
+			for i, choice := range step.Choices {
+				truth := Evaluate(choice.Condition, e.snapshot)
+				if truth == Indeterminate {
+					e.record(step.ID, "condition", string(truth), fmt.Sprintf("choice %d: input error; no branch was run", i))
+					e.failures = append(e.failures, step.ID+": input error")
+					return true
+				}
+				if truth == True {
+					chosen, body = fmt.Sprintf("choice %d", i), choice.Sequence
+					break
+				}
+			}
+			e.record(step.ID, "branch", chosen, "")
+			if e.steps(body) {
+				return true
+			}
 		case "ha_service":
 			if e.service(step) {
 				return true
@@ -434,7 +470,14 @@ func (e *execution) service(step Step) bool {
 		return true
 	}
 
-	request, _ := json.Marshal(stepRequest{Service: step.Service, Targets: step.Targets})
+	data, err := r.serviceData(step)
+	if err != nil {
+		e.record(step.ID, "dispatch", "failed", "not dispatched: "+err.Error())
+		e.failures = append(e.failures, step.ID+": "+err.Error())
+		return !step.ContinueOnError
+	}
+	call := stepRequest{Service: step.Service, Targets: step.Targets, Data: data}
+	request, _ := json.Marshal(call)
 	attempt := StepAttempt{StepID: step.ID, Number: 1, Request: request}
 	if err := r.opts.Store.StartStep(store, e.run.ID, attempt, r.now()); err != nil {
 		if errors.Is(err, ErrTaskState) {
@@ -446,7 +489,7 @@ func (e *execution) service(step Step) bool {
 		e.failures = append(e.failures, step.ID+": could not record the attempt")
 		return true
 	}
-	err := r.opts.Home.CallService(e.ctx, step.Service, step.Targets, nil)
+	err = r.opts.Home.CallService(e.ctx, step.Service, step.Targets, data)
 	if err != nil && e.ctx.Err() != nil {
 		// Shutdown interrupted the call. Leave the attempt unresolved for the
 		// next process to reconcile.
@@ -463,7 +506,7 @@ func (e *execution) service(step Step) bool {
 	}
 	attempt.Result, _ = json.Marshal(result)
 	if result.Status == "succeeded" {
-		attempt.Observed = r.observe(e.ctx, step)
+		attempt.Observed = r.observe(e.ctx, call)
 	}
 	if err := r.opts.Store.FinishStep(store, e.run.ID, attempt, r.now()); err != nil {
 		r.opts.Logger.Error("record step result", "run_id", e.run.ID, "error", err)
@@ -494,16 +537,16 @@ type observedTarget struct {
 
 // observe waits briefly for the targets to report the step's intended state,
 // so a trace distinguishes acknowledgement from observed device state.
-func (r *Runtime) observe(ctx context.Context, step Step) json.RawMessage {
-	intended, known := intendedState(step.Service)
+func (r *Runtime) observe(ctx context.Context, request stepRequest) json.RawMessage {
 	deadline := time.Now().Add(r.opts.Settle)
 	for {
-		observed := make(map[string]observedTarget, len(step.Targets))
-		all := true
-		for _, target := range step.Targets {
+		observed := make(map[string]observedTarget, len(request.Targets))
+		all, known := true, true
+		for _, target := range request.Targets {
 			entity, ok := r.opts.Home.Entity(target)
-			matches := ok && known && entity.State == intended
-			all = all && matches
+			matches, comparable := reached(request, entity)
+			matches = ok && matches
+			all, known = all && matches, known && comparable
 			observed[target] = observedTarget{State: entity.State, Matches: matches, ObservedAt: r.now()}
 		}
 		if all || !known || !time.Now().Before(deadline) || ctx.Err() != nil {
@@ -574,8 +617,7 @@ func (r *Runtime) verify(ctx context.Context, attempt StepAttempt) (json.RawMess
 	if json.Unmarshal(attempt.Request, &request) != nil || len(request.Targets) == 0 {
 		return nil, "interrupted during dispatch; the request could not be read"
 	}
-	intended, known := intendedState(request.Service)
-	if !known {
+	if _, known := reached(request, EntityState{}); !known {
 		return nil, "interrupted during dispatch; this action cannot be verified"
 	}
 	if !r.waitSynced(ctx) {
@@ -584,11 +626,99 @@ func (r *Runtime) verify(ctx context.Context, attempt StepAttempt) (json.RawMess
 	observed := make(map[string]observedTarget, len(request.Targets))
 	for _, target := range request.Targets {
 		entity, ok := r.opts.Home.Entity(target)
-		if !ok || entity.State != intended {
+		if matches, _ := reached(request, entity); !ok || !matches {
 			return nil, "interrupted during dispatch; device state does not match the step"
 		}
 		observed[target] = observedTarget{State: entity.State, Matches: true, ObservedAt: r.now()}
 	}
 	data, _ := json.Marshal(observed)
 	return data, ""
+}
+
+// UnitSystem is implemented by Home adapters that know the temperature unit
+// Home Assistant uses for climate entities.
+type UnitSystem interface {
+	TemperatureUnit() string
+}
+
+// serviceData converts step parameters to what Home Assistant expects for the
+// targets and checks them against the limits each target reports.
+func (r *Runtime) serviceData(step Step) (map[string]any, error) {
+	return serviceData(r.opts.Home, step)
+}
+
+func serviceData(home Home, step Step) (map[string]any, error) {
+	if len(step.Parameters) == 0 {
+		return nil, nil
+	}
+	data := make(map[string]any, len(step.Parameters))
+	for name, value := range step.Parameters {
+		data[name] = value
+	}
+	if len(step.Units) > 0 {
+		system, _ := home.(UnitSystem)
+		unit := ""
+		if system != nil {
+			unit = system.TemperatureUnit()
+		}
+		if unit == "" {
+			return nil, errors.New("the Home Assistant temperature unit is unknown")
+		}
+		for name, from := range step.Units {
+			if value, ok := data[name].(float64); ok {
+				data[name] = convertTemperature(value, from, unit)
+			}
+		}
+	}
+	for _, target := range step.Targets {
+		entity, ok := home.Entity(target)
+		if !ok {
+			continue
+		}
+		low, hasLow := entity.Attributes["min_temp"].(float64)
+		high, hasHigh := entity.Attributes["max_temp"].(float64)
+		for _, name := range []string{"temperature", "target_temp_low", "target_temp_high"} {
+			value, ok := data[name].(float64)
+			if ok && ((hasLow && value < low) || (hasHigh && value > high)) {
+				return nil, fmt.Errorf("%s %g is outside %s's range %g–%g", name, value, target, low, high)
+			}
+		}
+	}
+	return data, nil
+}
+
+func convertTemperature(value float64, from, to string) float64 {
+	switch {
+	case from == to:
+		return value
+	case from == "°F" && to == "°C":
+		value = (value - 32) * 5 / 9
+	case from == "°C" && to == "°F":
+		value = value*9/5 + 32
+	}
+	return math.Round(value*10) / 10
+}
+
+// reached reports whether an entity shows the effect of a request, and
+// whether that can be determined at all.
+func reached(request stepRequest, entity EntityState) (bool, bool) {
+	if intended, ok := intendedState(request.Service); ok {
+		return entity.State == intended, true
+	}
+	if request.Service != "climate.set_temperature" {
+		return false, false
+	}
+	matches := true
+	for _, name := range []string{"temperature", "target_temp_low", "target_temp_high"} {
+		want, ok := request.Data[name].(float64)
+		if !ok {
+			continue
+		}
+		got, ok := entity.Attributes[name].(float64)
+		matches = matches && ok && math.Abs(got-want) < 0.05
+	}
+	if mode, ok := request.Data["hvac_mode"].(string); ok {
+		matches = matches && entity.State == mode
+	}
+	return matches, true
 }

@@ -94,6 +94,11 @@ function OccurrenceRow({ occurrence }: { occurrence: Occurrence }) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="tabular-nums text-xs text-gray-600 dark:text-slate-400">{formatTime(occurrence.due_at)}</span>
         <code className="text-xs">{occurrence.trigger_id}</code>
+        {occurrence.trigger_data?.entity_id && (
+          <span className="text-xs text-gray-600 dark:text-slate-300">
+            {occurrence.trigger_data.entity_id}: {occurrence.trigger_data.from ?? '—'} → {occurrence.trigger_data.to ?? '—'}
+          </span>
+        )}
         {occurrence.run_id ? <OutcomeBadge value={occurrence.run_state} /> : <OutcomeBadge value={occurrence.outcome} />}
         {occurrence.run_outcome && <span className="text-xs text-gray-600 dark:text-slate-300">{occurrence.run_outcome}</span>}
         {occurrence.run_id ? (

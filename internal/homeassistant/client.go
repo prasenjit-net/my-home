@@ -24,6 +24,7 @@ import (
 const (
 	subscriptionID   = 1
 	getStatesID      = 2
+	getConfigID      = 3
 	maxBufferedEvent = 4096
 	pingInterval     = 30 * time.Second
 	serviceTimeout   = 8 * time.Second
@@ -103,6 +104,7 @@ type Client struct {
 	synced      bool
 	connectedAt *time.Time
 	lastErr     error
+	tempUnit    string
 	subscribers map[uint64]chan Event
 	nextSub     uint64
 }
@@ -174,6 +176,14 @@ func (c *Client) Synced() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.synced
+}
+
+// TemperatureUnit is the unit Home Assistant uses for climate temperatures,
+// such as °C, or empty before the configuration has been read.
+func (c *Client) TemperatureUnit() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.tempUnit
 }
 
 // State returns a copy of a cached entity.
@@ -315,6 +325,9 @@ func (c *Client) session(parent context.Context) error {
 	if err == nil {
 		err = wsjson.Write(dialCtx, conn, map[string]any{"id": getStatesID, "type": "get_states"})
 	}
+	if err == nil {
+		err = wsjson.Write(dialCtx, conn, map[string]any{"id": getConfigID, "type": "get_config"})
+	}
 	dialCancel()
 	if err != nil {
 		return err
@@ -365,6 +378,17 @@ func (c *Client) session(parent context.Context) error {
 			}
 			c.applySnapshot(states, buffered)
 			buffered, synced = nil, true
+		case message.Type == "result" && message.ID == getConfigID:
+			var config struct {
+				UnitSystem struct {
+					Temperature string `json:"temperature"`
+				} `json:"unit_system"`
+			}
+			if message.Success && json.Unmarshal(message.Result, &config) == nil {
+				c.mu.Lock()
+				c.tempUnit = config.UnitSystem.Temperature
+				c.mu.Unlock()
+			}
 		case message.Type == "event" && message.ID == subscriptionID && message.Event != nil &&
 			message.Event.EventType == "state_changed" && message.Event.Data.EntityID != "":
 			if !synced {

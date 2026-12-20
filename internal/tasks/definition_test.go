@@ -64,10 +64,23 @@ func TestImmediateAndAbsoluteTriggers(t *testing.T) {
 func TestDefinitionValidation(t *testing.T) {
 	for _, tt := range []struct{ name, old, replacement, want string }{
 		{"unsupported field", `"after":"1m"`, `"after":"1m","cron":"* * * * *"`, `unknown field "cron"`},
-		{"unknown top-level stop", `"schema_version": 1`, `"schema_version": 1,"stop":{"max_runs":2}`, `unknown field "stop"`},
-		{"unsupported service parameters", `"service":"light.turn_off"`, `"service":"light.turn_off","parameters":{}`, `unknown field "parameters"`},
+		{"unknown stop field", `"schema_version": 1`, `"schema_version": 1,"stop":{"max_run":2}`, `unknown field "max_run"`},
+		{"never on finite triggers", `"schema_version": 1`, `"schema_version": 1,"stop":{"never":true}`, `stop.never`},
+		{"once and max runs", `"schema_version": 1`, `"schema_version": 1,"stop":{"once":true,"max_runs":2}`, `stop.once`},
+		{"light parameters", `"service":"light.turn_off"`, `"service":"light.turn_off","parameters":{"brightness":3}`, `actions[0].parameters`},
 		{"bad delay", `"after":"1m"`, `"after":"-1m"`, `triggers[0].after`},
-		{"unsupported trigger", `"type":"timed_once"`, `"type":"ha_state_changed"`, `triggers[0].type`},
+		{"mixed trigger fields", `"type":"timed_once"`, `"type":"ha_state_changed"`, `triggers[0]: ha_state_changed accepts`},
+		{"unsupported trigger", `"type":"timed_once"`, `"type":"cron"`, `triggers[0].type`},
+		{"recurring needs stop", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"interval","every":"1h"}`, `stop: is required`},
+		{"short interval", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"interval","every":"10s"}`, `triggers[0].every`},
+		{"calendar zone", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"calendar","time":"07:00","time_zone":"Mars/Base"}`, `triggers[0].time_zone`},
+		{"calendar day", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"calendar","time":"07:00","days":["monday"],"time_zone":"UTC"}`, `triggers[0].days[0]`},
+		{"calendar time", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"calendar","time":"7am","time_zone":"UTC"}`, `triggers[0].time`},
+		{"event entity", `{"id":"timer","type":"timed_once","after":"1m"}`, `{"id":"timer","type":"ha_state_changed","entity_id":"motion"}`, `triggers[0].entity_id`},
+		{"unknown trigger condition", `"op":"eq","input":"desk","value":"on"`, `"op":"trigger","value":"other"`, `condition.value`},
+		{"queued limit", `"schema_version": 1`, `"schema_version": 1,"execution":{"overlap":"queued","max_queued":99}`, `execution.max_queued`},
+		{"restart overlap", `"schema_version": 1`, `"schema_version": 1,"execution":{"overlap":"restart"}`, `execution.overlap`},
+		{"climate on light", `"service":"light.turn_off"`, `"service":"climate.set_temperature"`, `actions[0].targets[0]`},
 		{"unknown input", `"input":"desk"`, `"input":"other"`, `condition.input`},
 		{"wrong literal type", `"value":"on"`, `"value":12`, `condition.value`},
 		{"bad domain", `"targets":["light.office_desk_light"]`, `"targets":["switch.office"]`, `actions[0].targets[0]`},
@@ -110,5 +123,78 @@ func TestNestedStepsAndThreeValuedConditions(t *testing.T) {
 		if got := Evaluate(&tt.condition, snapshot); got != tt.want {
 			t.Errorf("evaluate %+v = %q, want %q", tt.condition, got, tt.want)
 		}
+	}
+}
+
+const climateSteps = `"actions":[{"id":"pick","type":"choose","choices":[
+	{"condition":{"op":"trigger","value":"timer"},"sequence":[{"id":"warm","type":"ha_service","service":"climate.set_temperature","targets":["climate.office"],"parameters":{"temperature":70},"units":{"temperature":"°F"}}]}],
+	"default":[{"id":"off","type":"ha_service","service":"light.turn_off","targets":["light.office_desk_light"]}]}]`
+
+func TestPhaseFiveBlocks(t *testing.T) {
+	source := strings.Replace(officeDefinition, `"actions": [{"id":"off","type":"ha_service","service":"light.turn_off","targets":["light.office_desk_light"]}]`, climateSteps, 1)
+	definition, err := ParseDefinition([]byte(source))
+	if err != nil || len(definition.Actions[0].Choices) != 1 || definition.Actions[0].Choices[0].Sequence[0].Parameters["temperature"] != 70.0 {
+		t.Fatalf("choose with climate: %+v, %v", definition.Actions, err)
+	}
+	for name, test := range map[string]struct{ old, new, want string }{
+		"missing temperature": {`"parameters":{"temperature":70}`, `"parameters":{"hvac_mode":"heat"}`, "requires temperature"},
+		"unknown parameter":   {`"parameters":{"temperature":70}`, `"parameters":{"temperature":70,"fan":"on"}`, "parameters.fan"},
+		"bad unit":            {`"units":{"temperature":"°F"}`, `"units":{"temperature":"K"}`, "units.temperature"},
+		"choice condition":    {`{"condition":{"op":"trigger","value":"timer"},`, `{`, "choices[0]"},
+	} {
+		if _, err := ParseDefinition([]byte(strings.Replace(source, test.old, test.new, 1))); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: error = %v, want %q", name, err, test.want)
+		}
+	}
+	stop := strings.Replace(officeDefinition, `{"id":"timer","type":"timed_once","after":"1m"}`,
+		`{"id":"timer","type":"ha_state_changed","entity_id":"binary_sensor.motion","from":"off","to":["on"]}`, 1)
+	stop = strings.Replace(stop, `"schema_version": 1`, `"schema_version": 1,"stop":{"max_runs":10,"after_duration":"240h"}`, 1)
+	definition, err = ParseDefinition([]byte(stop))
+	if err != nil || len(definition.Triggers[0].From) != 1 || definition.Triggers[0].To[0] != "on" {
+		t.Fatalf("event definition: %+v, %v", definition, err)
+	}
+	activated := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	rule := definition.StopRule(&activated)
+	if *rule.MaxRuns != 10 || !rule.Until.Equal(activated.Add(240*time.Hour)) || !strings.Contains(rule.Describe(), "whichever comes first") {
+		t.Fatalf("stop rule = %+v %q", rule, rule.Describe())
+	}
+	if plan, err := PlanClock(definition, activated, DefaultLateGrace); err != nil || len(plan) != 0 {
+		t.Fatalf("event triggers planned clock occurrences: %+v, %v", plan, err)
+	}
+}
+
+func TestRecurringClockOccurrences(t *testing.T) {
+	activated := time.Date(2026, 12, 1, 10, 15, 0, 0, time.UTC)
+	interval := Trigger{ID: "every", Type: "interval", Every: "1h"}
+	next, _ := NextOccurrence(interval, activated, activated.Add(-time.Nanosecond))
+	later, _ := NextOccurrence(interval, activated, activated.Add(5*time.Hour+30*time.Minute))
+	if !next.Equal(activated.Add(time.Hour)) || !later.Equal(activated.Add(6*time.Hour)) {
+		t.Fatalf("interval = %v, %v", next, later)
+	}
+	start := activated.Add(-25 * time.Minute)
+	anchored := Trigger{ID: "every", Type: "interval", Every: "1h", Start: &start}
+	if next, _ := NextOccurrence(anchored, activated, activated); !next.Equal(start.Add(time.Hour)) {
+		t.Fatalf("anchored interval = %v", next)
+	}
+
+	weekdays := Trigger{ID: "work", Type: "calendar", Time: "07:00", Days: []string{"mon", "tue", "wed", "thu", "fri"}, TimeZone: "America/Los_Angeles"}
+	friday := time.Date(2026, 12, 4, 16, 0, 0, 0, time.UTC) // 08:00 Friday in Los Angeles
+	if next, _ := NextOccurrence(weekdays, friday, friday); !next.Equal(time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)) {
+		t.Fatalf("weekday calendar = %v", next)
+	}
+
+	// Spring forward: 02:30 does not exist on 2026-03-08 in Los Angeles.
+	gap := Trigger{ID: "gap", Type: "calendar", Time: "02:30", TimeZone: "America/Los_Angeles"}
+	before := time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC)
+	if next, _ := NextOccurrence(gap, before, before); !next.Equal(time.Date(2026, 3, 9, 9, 30, 0, 0, time.UTC)) {
+		t.Fatalf("skipped local time = %v", next)
+	}
+	// Fall back: 01:30 occurs twice on 2026-11-01; run at the first, PDT.
+	repeat := Trigger{ID: "repeat", Type: "calendar", Time: "01:30", TimeZone: "America/Los_Angeles"}
+	before = time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	first, _ := NextOccurrence(repeat, before, before)
+	second, _ := NextOccurrence(repeat, before, first)
+	if !first.Equal(time.Date(2026, 11, 1, 8, 30, 0, 0, time.UTC)) || !second.Equal(time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)) {
+		t.Fatalf("repeated local time = %v then %v", first, second)
 	}
 }

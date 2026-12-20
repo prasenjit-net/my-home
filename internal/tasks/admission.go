@@ -134,9 +134,10 @@ func activate(ctx context.Context, tx *sql.Tx, id string, definition Definition,
 	if err != nil {
 		return err
 	}
+	cutoff := definition.StopRule(&now).Until
 	result, err := tx.ExecContext(ctx, `
-		UPDATE tasks SET state = 'active', activated_at = ?, state_changed_at = ? WHERE id = ? AND state = 'draft'`,
-		timestamp(now), timestamp(now), id)
+		UPDATE tasks SET state = 'active', activated_at = ?, state_changed_at = ?, cutoff_at = ? WHERE id = ? AND state = 'draft'`,
+		timestamp(now), timestamp(now), nullableTimestamp(cutoff), id)
 	if err != nil {
 		return err
 	}
@@ -161,11 +162,13 @@ func activate(ctx context.Context, tx *sql.Tx, id string, definition Definition,
 		}
 	}
 	for _, occurrenceID := range immediate {
-		if _, err := admit(ctx, tx, occurrenceID, now, snapshot); err != nil {
+		if _, err := decide(ctx, tx, occurrenceID, now, grace, snapshot); err != nil {
 			return err
 		}
 	}
-	return nil
+	// A task with nothing to wait for, such as a cutoff that already passed,
+	// completes immediately.
+	return settleTask(ctx, tx, id, definition, now, "")
 }
 
 func (s *Store) Task(ctx context.Context, id string) (Task, error) {
@@ -231,57 +234,157 @@ func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]DueOccurre
 	return due, rows.Err()
 }
 
+// Admit decides a planned clock occurrence.
 func (s *Store) Admit(ctx context.Context, occurrenceID int64, now time.Time, snapshot Snapshot) (Admission, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return Admission{}, err
 	}
 	defer tx.Rollback()
-	result, err := admit(ctx, tx, occurrenceID, now, snapshot)
+	result, err := decide(ctx, tx, occurrenceID, now, DefaultLateGrace, snapshot)
 	if err != nil {
 		return Admission{}, err
 	}
 	return result, tx.Commit()
 }
 
-func admit(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, snapshot Snapshot) (Admission, error) {
+// AdmitClock decides a planned clock occurrence with the runtime's default
+// grace window, which also bounds how far a recurring cursor skips ahead.
+func (s *Store) AdmitClock(ctx context.Context, occurrenceID int64, now time.Time, grace time.Duration, snapshot Snapshot) (Admission, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return Admission{}, err
+	}
+	defer tx.Rollback()
+	result, err := decide(ctx, tx, occurrenceID, now, grace, snapshot)
+	if err != nil {
+		return Admission{}, err
+	}
+	return result, tx.Commit()
+}
+
+// EventOccurrence is a Home Assistant event matched to a task trigger.
+type EventOccurrence struct {
+	TaskID    string
+	Revision  int
+	TriggerID string
+	// Key identifies the event: the same key is admitted at most once.
+	Key  string
+	Data map[string]any
+}
+
+// AdmitEvent records an event occurrence and decides it in one transaction.
+// A repeated key is reported as duplicate and not recorded again.
+func (s *Store) AdmitEvent(ctx context.Context, event EventOccurrence, now time.Time, snapshot Snapshot) (Admission, error) {
+	data, err := json.Marshal(event.Data)
+	if err != nil {
+		return Admission{}, err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return Admission{}, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO occurrences (task_id, revision, trigger_id, occurrence_key, due_at, outcome, trigger_data)
+		SELECT id, ?, ?, ?, ?, 'planned', ? FROM tasks WHERE id = ? AND state = 'active' AND current_revision = ?
+		ON CONFLICT (task_id, trigger_id, occurrence_key) DO NOTHING`,
+		event.Revision, event.TriggerID, event.Key, timestamp(now), string(data), event.TaskID, event.Revision)
+	if err != nil {
+		return Admission{}, err
+	}
+	if rows, _ := result.RowsAffected(); rows == 0 {
+		var exists bool
+		_ = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM occurrences WHERE task_id = ? AND trigger_id = ? AND occurrence_key = ?)`,
+			event.TaskID, event.TriggerID, event.Key).Scan(&exists)
+		if exists {
+			return Admission{Outcome: "duplicate"}, nil
+		}
+		return Admission{}, ErrTaskState
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return Admission{}, err
+	}
+	admission, err := decide(ctx, tx, id, now, DefaultLateGrace, snapshot)
+	if err != nil {
+		return Admission{}, err
+	}
+	return admission, tx.Commit()
+}
+
+// decide applies, in order, the task state, the stop policy, the late grace
+// window, the trigger cooldown, the task gate, and the overlap policy. Only an
+// admitted occurrence creates a run and counts against the run limit.
+func decide(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, grace time.Duration, snapshot Snapshot) (Admission, error) {
 	var result Admission
-	var taskID, state, dueAt, rawDefinition string
-	var expiresAt sql.NullString
+	var taskID, triggerID, state, dueAt, rawDefinition string
+	var expiresAt, activated, cutoff sql.NullString
 	err := tx.QueryRowContext(ctx, `
-		SELECT o.task_id, o.outcome, t.state, o.due_at, o.expires_at, rev.definition, COALESCE(r.id, '')
+		SELECT o.task_id, o.trigger_id, o.outcome, t.state, o.due_at, o.expires_at, t.activated_at, t.cutoff_at,
+			rev.definition, COALESCE(r.id, '')
 		FROM occurrences o JOIN tasks t ON t.id = o.task_id
 		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
 		LEFT JOIN runs r ON r.occurrence_id = o.id WHERE o.id = ?`, occurrenceID).
-		Scan(&taskID, &result.Outcome, &state, &dueAt, &expiresAt, &rawDefinition, &result.RunID)
+		Scan(&taskID, &triggerID, &result.Outcome, &state, &dueAt, &expiresAt, &activated, &cutoff, &rawDefinition, &result.RunID)
 	if err != nil || result.Outcome != "planned" {
 		return result, err
 	}
 	if state != "active" || timestamp(now) < dueAt {
 		return Admission{}, ErrTaskState
 	}
+	var definition Definition
+	if err := json.Unmarshal([]byte(rawDefinition), &definition); err != nil {
+		return Admission{}, err
+	}
+	var trigger Trigger
+	for _, candidate := range definition.Triggers {
+		if candidate.ID == triggerID {
+			trigger = candidate
+		}
+	}
+	snapshot = WithTrigger(snapshot, triggerID)
 
 	var evidence any
-	if expiresAt.Valid && timestamp(now) > expiresAt.String {
+	switch {
+	case cutoff.Valid && dueAt >= cutoff.String:
+		result.Outcome = "after_stop"
+	case expiresAt.Valid && timestamp(now) > expiresAt.String:
 		result.Outcome = "missed"
-	} else {
-		var definition Definition
-		if err := json.Unmarshal([]byte(rawDefinition), &definition); err != nil {
-			return Admission{}, err
-		}
+	default:
 		rawSnapshot, err := json.Marshal(snapshot)
 		if err != nil {
 			return Admission{}, err
 		}
 		evidence = string(rawSnapshot)
+		cooling, err := inCooldown(ctx, tx, taskID, trigger, dueAt)
+		if err != nil {
+			return Admission{}, err
+		}
+		if cooling {
+			result.Outcome = "cooldown"
+			break
+		}
 		switch Evaluate(definition.Condition, snapshot) {
 		case True:
-			result.Outcome, result.RunID = "admitted", rand.Text()
+			result.Outcome = "admitted"
 		case False:
 			result.Outcome = "gate_false"
 		default:
 			result.Outcome = "gate_indeterminate"
 		}
+		if result.Outcome == "admitted" {
+			blocked, err := overlapBlocked(ctx, tx, taskID, definition.Execution)
+			if err != nil {
+				return Admission{}, err
+			}
+			if blocked {
+				result.Outcome = "overlap"
+			}
+		}
+	}
+	if result.Outcome == "admitted" {
+		result.RunID = rand.Text()
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE occurrences SET outcome = ?, snapshot = ?, decided_at = ? WHERE id = ?`,
 		result.Outcome, evidence, timestamp(now), occurrenceID); err != nil {
@@ -292,21 +395,197 @@ func admit(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, s
 			result.RunID, occurrenceID); err != nil {
 			return Admission{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE occurrences SET outcome = 'after_stop', decided_at = ? WHERE task_id = ? AND outcome = 'planned'`,
-			timestamp(now), taskID); err != nil {
+	}
+	// Settle first: a task that just spent its run limit stops being active,
+	// and planNext only plans for an active task. Only recurring triggers
+	// plan, and settleTask consults planned occurrences only for finite sets.
+	if err := settleTask(ctx, tx, taskID, definition, now, result.Outcome); err != nil {
+		return Admission{}, err
+	}
+	if trigger.Type == "interval" || trigger.Type == "calendar" {
+		if err := planNext(ctx, tx, taskID, trigger, dueAt, activated, cutoff, now, grace); err != nil {
 			return Admission{}, err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE tasks SET state = 'draining', state_reason = 'once', state_changed_at = ? WHERE id = ?`,
-			timestamp(now), taskID)
-	} else {
-		_, err = tx.ExecContext(ctx, `
-			UPDATE tasks SET state = 'completed', state_reason = ?, state_changed_at = ?
-			WHERE id = ? AND NOT EXISTS (
-				SELECT 1 FROM occurrences WHERE task_id = ? AND outcome = 'planned'
-			)`, result.Outcome, timestamp(now), taskID, taskID)
 	}
-	return result, err
+	return result, nil
+}
+
+func inCooldown(ctx context.Context, tx *sql.Tx, taskID string, trigger Trigger, dueAt string) (bool, error) {
+	if trigger.Cooldown == "" {
+		return false, nil
+	}
+	cooldown, err := time.ParseDuration(trigger.Cooldown)
+	if err != nil {
+		return false, nil
+	}
+	due, err := time.Parse(dbTime, dueAt)
+	if err != nil {
+		return false, err
+	}
+	var cooling bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM occurrences WHERE task_id = ? AND trigger_id = ? AND outcome = 'admitted' AND due_at > ?)`,
+		taskID, trigger.ID, timestamp(due.Add(-cooldown))).Scan(&cooling)
+	return cooling, err
+}
+
+// overlapBlocked applies the execution mode: single admits nothing while
+// work is outstanding; queued admits up to max_queued waiting runs.
+func overlapBlocked(ctx context.Context, tx *sql.Tx, taskID string, execution Execution) (bool, error) {
+	var queued, active int
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(r.state = 'queued'), 0), COALESCE(SUM(r.state IN ('running', 'interrupted')), 0)
+		FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
+		WHERE o.task_id = ? AND r.state IN ('queued', 'running', 'interrupted')`, taskID).Scan(&queued, &active)
+	if err != nil {
+		return false, err
+	}
+	if execution.Overlap == "queued" {
+		return queued >= max(execution.MaxQueued, 1), nil
+	}
+	return queued+active > 0, nil
+}
+
+// planNext advances a recurring trigger's cursor in the admission
+// transaction. After downtime it skips occurrences already beyond the grace
+// window instead of catching them up.
+func planNext(ctx context.Context, tx *sql.Tx, taskID string, trigger Trigger, dueAt string, activated, cutoff sql.NullString, now time.Time, grace time.Duration) error {
+	due, err := time.Parse(dbTime, dueAt)
+	if err != nil {
+		return err
+	}
+	activatedAt := due
+	if parsed := parseNullable(activated); parsed != nil {
+		activatedAt = *parsed
+	}
+	after := due
+	if earliest := now.Add(-trigger.grace(grace)).Add(-time.Nanosecond); earliest.After(after) {
+		after = earliest
+	}
+	next, ok := NextOccurrence(trigger, activatedAt, after)
+	if !ok || (cutoff.Valid && timestamp(next) >= cutoff.String) {
+		return nil
+	}
+	occurrence := clockOccurrence(trigger, next, grace)
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO occurrences (task_id, revision, trigger_id, occurrence_key, due_at, expires_at, outcome)
+		SELECT id, current_revision, ?, ?, ?, ?, 'planned' FROM tasks WHERE id = ? AND state = 'active'
+		ON CONFLICT (task_id, trigger_id, occurrence_key) DO NOTHING`,
+		trigger.ID, occurrence.Key(), timestamp(occurrence.DueAt), nullableTimestamp(occurrence.ExpiresAt), taskID)
+	return err
+}
+
+// settleTask applies the stop policy after an occurrence is decided. Reaching
+// the run limit, or exhausting a finite trigger set, stops admission; the task
+// drains while admitted work remains. outcome becomes the completion reason
+// when nothing was admitted.
+func settleTask(ctx context.Context, tx *sql.Tx, taskID string, definition Definition, now time.Time, outcome string) error {
+	var state string
+	var activated sql.NullString
+	var admitted, planned, outstanding int
+	err := tx.QueryRowContext(ctx, `
+		SELECT t.state, t.activated_at,
+			(SELECT COUNT(*) FROM occurrences WHERE task_id = t.id AND outcome = 'admitted'),
+			(SELECT COUNT(*) FROM occurrences WHERE task_id = t.id AND outcome = 'planned'),
+			(SELECT COUNT(*) FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
+				WHERE o.task_id = t.id AND r.state IN ('queued', 'running', 'interrupted'))
+		FROM tasks t WHERE t.id = ?`, taskID).Scan(&state, &activated, &admitted, &planned, &outstanding)
+	if err != nil || state != "active" {
+		return err
+	}
+	rule := definition.StopRule(parseNullable(activated))
+	reason := ""
+	switch {
+	case rule.MaxRuns != nil && admitted >= *rule.MaxRuns:
+		reason = "max_runs"
+		if rule.Once {
+			reason = "once"
+		}
+	case planned == 0 && definition.Finite():
+		reason = "triggers_exhausted"
+		if outstanding == 0 && admitted == 0 && outcome != "" {
+			reason = outcome
+		}
+	default:
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE occurrences SET outcome = 'after_stop', decided_at = ? WHERE task_id = ? AND outcome = 'planned'`,
+		timestamp(now), taskID); err != nil {
+		return err
+	}
+	next := "completed"
+	if outstanding > 0 {
+		next = "draining"
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE tasks SET state = ?, state_reason = ?, state_changed_at = ? WHERE id = ?`,
+		next, reason, timestamp(now), taskID)
+	return err
+}
+
+// applyCutoffs completes tasks whose exclusive cutoff has passed. Queued runs
+// that have not started expire; running work may finish.
+func applyCutoffs(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	at := timestamp(now)
+	for _, statement := range []string{
+		`UPDATE occurrences SET outcome = 'after_stop', decided_at = ? WHERE outcome = 'planned' AND task_id IN (
+			SELECT id FROM tasks WHERE cutoff_at <= ? AND state IN ('active', 'paused', 'draining'))`,
+		`UPDATE runs SET state = 'expired', outcome = 'cutoff', completed_at = ? WHERE state = 'queued' AND occurrence_id IN (
+			SELECT o.id FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.cutoff_at <= ?)`,
+		`UPDATE tasks SET state = 'completed', state_reason = 'cutoff', state_changed_at = ?
+			WHERE cutoff_at <= ? AND state IN ('active', 'paused', 'draining')`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, at, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ApplyCutoffs runs the cutoff sweep on its own.
+func (s *Store) ApplyCutoffs(ctx context.Context, now time.Time) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := applyCutoffs(ctx, tx, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// EventTask is an active task with at least one Home Assistant event trigger.
+type EventTask struct {
+	TaskID     string
+	Revision   int
+	Definition Definition
+}
+
+func (s *Store) EventTasks(ctx context.Context) ([]EventTask, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT t.id, t.current_revision, r.definition FROM tasks t
+		JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision
+		WHERE t.state = 'active' AND EXISTS (
+			SELECT 1 FROM json_each(r.definition, '$.triggers') j WHERE json_extract(j.value, '$.type') = 'ha_state_changed'
+		)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []EventTask
+	for rows.Next() {
+		var task EventTask
+		var definition string
+		if err := rows.Scan(&task.TaskID, &task.Revision, &definition); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(definition), &task.Definition); err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, rows.Err()
 }
 
 func requireChanged(result sql.Result) error {

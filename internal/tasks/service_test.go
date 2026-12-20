@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,5 +170,38 @@ func TestFindEntities(t *testing.T) {
 	home.setSynced(false)
 	if _, _, err := service.FindEntities("office", "", 10); err == nil {
 		t.Fatal("searched a stale cache")
+	}
+}
+
+func TestListFiltersByStateAndPages(t *testing.T) {
+	ctx := t.Context()
+	clock := &testClock{now: taskTestTime}
+	home := newFakeHome(map[string]string{"light.office_desk_light": "on"})
+	service, _ := newTestService(t, home, clock)
+	var ids []string
+	for i, draft := range []bool{false, true, false} {
+		created, err := service.Create(ctx, CreateRequest{Definition: []byte(officeDefinition), Draft: draft, OwnerID: "o", SessionID: fmt.Sprintf("list-%d", i), OperationKey: "list"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, created.Task.ID)
+		clock.Advance(time.Second)
+	}
+
+	all, more, err := service.List(ctx, TaskFilter{})
+	if err != nil || more || len(all) != 3 || all[0].ID != ids[2] || all[2].ID != ids[0] {
+		t.Fatalf("all = %+v, %v, %v", all, more, err)
+	}
+	drafts, _, err := service.List(ctx, TaskFilter{State: "draft"})
+	if err != nil || len(drafts) != 1 || drafts[0].ID != ids[1] {
+		t.Fatalf("drafts = %+v, %v", drafts, err)
+	}
+	first, more, err := service.List(ctx, TaskFilter{State: "active", Limit: 1})
+	if err != nil || !more || len(first) != 1 || first[0].ID != ids[2] {
+		t.Fatalf("first page = %+v, %v, %v", first, more, err)
+	}
+	second, more, err := service.List(ctx, TaskFilter{State: "active", Limit: 1, Before: first[0].ID})
+	if err != nil || more || len(second) != 1 || second[0].ID != ids[0] {
+		t.Fatalf("second page = %+v, %v, %v", second, more, err)
 	}
 }

@@ -428,7 +428,7 @@ func (e *execution) service(step Step) bool {
 	if err := r.opts.Allow.Check(step.Service, step.Targets); err != nil {
 		e.record(step.ID, "dispatch", "blocked", err.Error())
 		e.failures = append(e.failures, step.ID+": "+err.Error())
-		if blockErr := r.opts.Store.Block(store, e.run.TaskID, err.Error()); blockErr != nil && !errors.Is(blockErr, ErrTaskState) {
+		if blockErr := r.opts.Store.Block(store, e.run.TaskID, err.Error(), r.now()); blockErr != nil && !errors.Is(blockErr, ErrTaskState) {
 			r.opts.Logger.Error("block task", "task_id", e.run.TaskID, "error", blockErr)
 		}
 		return true
@@ -523,7 +523,7 @@ func (r *Runtime) reconcile(ctx context.Context, pending []string) {
 			return
 		}
 		if r.settleAttempts(ctx, id) {
-			run, err := r.opts.Store.Resume(context.WithoutCancel(ctx), id, r.bootID, r.now())
+			run, err := r.opts.Store.ResumeRun(context.WithoutCancel(ctx), id, r.bootID, r.now())
 			if err != nil {
 				r.opts.Logger.Error("resume interrupted run", "run_id", id, "error", err)
 				continue

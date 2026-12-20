@@ -32,6 +32,17 @@ func (h *homeAdapter) Entity(entityID string) (tasks.EntityState, bool) {
 
 func (h *homeAdapter) Synced() bool { return h.client.Synced() }
 
+func (h *homeAdapter) Entities() []tasks.HomeEntity {
+	states := h.client.States()
+	entities := make([]tasks.HomeEntity, 0, len(states))
+	for _, state := range states {
+		entities = append(entities, tasks.HomeEntity{ID: state.EntityID, EntityState: tasks.EntityState{
+			State: state.State, Attributes: state.Attributes, LastChanged: state.LastChanged, LastUpdated: state.LastUpdated,
+		}})
+	}
+	return entities
+}
+
 func (h *homeAdapter) CallService(ctx context.Context, service string, targets []string, data map[string]any) error {
 	domain, name, ok := strings.Cut(service, ".")
 	if !ok {

@@ -30,6 +30,8 @@ import (
 type Options struct {
 	DevMode bool
 	UIFS    fs.FS
+	// Now replaces the task clock in tests.
+	Now func() time.Time
 }
 
 // App owns the long-lived components: the Home Assistant client, the task
@@ -44,6 +46,7 @@ type App struct {
 	home      *homeassistant.Client
 	store     *tasks.Store
 	runtime   *tasks.Runtime
+	tasks     *tasks.Service
 	stopHome  context.CancelFunc
 	homeDone  chan struct{}
 	isStarted bool
@@ -72,12 +75,19 @@ func (a *App) Start(ctx context.Context) error {
 		defer close(homeDone)
 		a.home.Run(homeCtx)
 	}()
+	home := &homeAdapter{client: a.home}
+	allow := tasks.Allowlist{Actions: a.cfg.Tasks.AllowedActions, Entities: a.cfg.Tasks.AllowedEntities}
 	runtime, err := tasks.NewRuntime(tasks.RuntimeOptions{
-		Store: store, Home: &homeAdapter{client: a.home},
-		Allow:     tasks.Allowlist{Actions: a.cfg.Tasks.AllowedActions, Entities: a.cfg.Tasks.AllowedEntities},
+		Store: store, Home: home, Allow: allow, Now: a.options.Now,
 		LateGrace: a.cfg.Tasks.LateGrace, Drain: a.cfg.Tasks.ShutdownDrain, Settle: 2 * time.Second,
 		Logger: a.logger.With("component", "tasks"),
 	})
+	var service *tasks.Service
+	if err == nil {
+		service, err = tasks.NewService(tasks.ServiceOptions{
+			Store: store, Runtime: runtime, Home: home, Allow: allow, Now: a.options.Now, LateGrace: a.cfg.Tasks.LateGrace,
+		})
+	}
 	if err == nil {
 		err = runtime.Start(ctx)
 	}
@@ -87,7 +97,7 @@ func (a *App) Start(ctx context.Context) error {
 		store.Close()
 		return fmt.Errorf("start task runtime: %w", err)
 	}
-	a.store, a.runtime, a.stopHome, a.homeDone, a.isStarted = store, runtime, stopHome, homeDone, true
+	a.store, a.runtime, a.tasks, a.stopHome, a.homeDone, a.isStarted = store, runtime, service, stopHome, homeDone, true
 	return nil
 }
 
@@ -112,7 +122,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks}))
 
 	if a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != "" {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

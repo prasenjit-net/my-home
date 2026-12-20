@@ -31,11 +31,13 @@ type TraceEntry struct {
 }
 
 type StepAttempt struct {
-	StepID   string          `json:"step_id"`
-	Number   int             `json:"number"`
-	Request  json.RawMessage `json:"request"`
-	Result   json.RawMessage `json:"result,omitempty"`
-	Observed json.RawMessage `json:"observed_state,omitempty"`
+	StepID      string          `json:"step_id"`
+	Number      int             `json:"number"`
+	Request     json.RawMessage `json:"request"`
+	Result      json.RawMessage `json:"result,omitempty"`
+	Observed    json.RawMessage `json:"observed_state,omitempty"`
+	StartedAt   *time.Time      `json:"started_at,omitempty"`
+	CompletedAt *time.Time      `json:"completed_at,omitempty"`
 }
 
 func (s *Store) Run(ctx context.Context, id string) (Run, error) {
@@ -161,15 +163,15 @@ func expireQueued(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		)`, timestamp(now), timestamp(now)); err != nil {
 		return err
 	}
-	return finishDraining(ctx, tx)
+	return finishDraining(ctx, tx, now)
 }
 
-func finishDraining(ctx context.Context, tx *sql.Tx) error {
+func finishDraining(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `
-		UPDATE tasks SET state = 'completed' WHERE state = 'draining' AND NOT EXISTS (
+		UPDATE tasks SET state = 'completed', state_changed_at = ? WHERE state = 'draining' AND NOT EXISTS (
 			SELECT 1 FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
 			WHERE o.task_id = tasks.id AND r.state IN ('queued', 'running', 'interrupted')
-		)`)
+		)`, timestamp(now))
 	return err
 }
 
@@ -180,8 +182,8 @@ func (s *Store) Cancel(ctx context.Context, id string, now time.Time) error {
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `
-		UPDATE tasks SET state = 'cancelled', state_reason = 'cancelled'
-		WHERE id = ? AND state NOT IN ('completed', 'cancelled')`, id)
+		UPDATE tasks SET state = 'cancelled', state_reason = 'cancelled', state_changed_at = ?
+		WHERE id = ? AND state NOT IN ('completed', 'cancelled')`, timestamp(now), id)
 	if err != nil {
 		return err
 	}
@@ -189,7 +191,7 @@ func (s *Store) Cancel(ctx context.Context, id string, now time.Time) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE occurrences SET outcome = 'after_stop' WHERE task_id = ? AND outcome = 'planned'`, id); err != nil {
+		UPDATE occurrences SET outcome = 'after_stop', decided_at = ? WHERE task_id = ? AND outcome = 'planned'`, timestamp(now), id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -232,7 +234,7 @@ func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapsh
 	if err := requireChanged(result); err != nil {
 		return err
 	}
-	if err := finishDraining(ctx, tx); err != nil {
+	if err := finishDraining(ctx, tx, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -271,7 +273,7 @@ func (s *Store) FinishStep(ctx context.Context, runID string, step StepAttempt, 
 
 func (s *Store) Attempts(ctx context.Context, runID string) ([]StepAttempt, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT step_id, attempt, request, result, observed_state FROM step_attempts
+		SELECT step_id, attempt, request, result, observed_state, started_at, completed_at FROM step_attempts
 		WHERE run_id = ? ORDER BY started_at, rowid`, runID)
 	if err != nil {
 		return nil, err
@@ -281,10 +283,11 @@ func (s *Store) Attempts(ctx context.Context, runID string) ([]StepAttempt, erro
 	for rows.Next() {
 		var step StepAttempt
 		var request string
-		var result, observed sql.NullString
-		if err := rows.Scan(&step.StepID, &step.Number, &request, &result, &observed); err != nil {
+		var result, observed, started, completed sql.NullString
+		if err := rows.Scan(&step.StepID, &step.Number, &request, &result, &observed, &started, &completed); err != nil {
 			return nil, err
 		}
+		step.StartedAt, step.CompletedAt = parseNullable(started), parseNullable(completed)
 		step.Request, step.Result, step.Observed = json.RawMessage(request), json.RawMessage(result.String), json.RawMessage(observed.String)
 		attempts = append(attempts, step)
 	}
@@ -307,8 +310,8 @@ func (s *Store) Begin(ctx context.Context, runID string, snapshot Snapshot, gate
 	return requireChanged(result)
 }
 
-// Resume claims an interrupted run for this process after reconciliation.
-func (s *Store) Resume(ctx context.Context, runID, bootID string, now time.Time) (Run, error) {
+// ResumeRun claims an interrupted run for this process after reconciliation.
+func (s *Store) ResumeRun(ctx context.Context, runID, bootID string, now time.Time) (Run, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return Run{}, err
@@ -332,10 +335,10 @@ func (s *Store) Resume(ctx context.Context, runID, bootID string, now time.Time)
 
 // Block stops a task from admitting or starting work until it is revised or
 // resumed after a recheck.
-func (s *Store) Block(ctx context.Context, taskID, reason string) error {
+func (s *Store) Block(ctx context.Context, taskID, reason string, now time.Time) error {
 	result, err := s.writer.ExecContext(ctx, `
-		UPDATE tasks SET state = 'blocked', state_reason = ?
-		WHERE id = ? AND state IN ('active', 'paused', 'draining')`, reason, taskID)
+		UPDATE tasks SET state = 'blocked', state_reason = ?, state_changed_at = ?
+		WHERE id = ? AND state IN ('active', 'paused', 'draining')`, reason, timestamp(now), taskID)
 	if err != nil {
 		return err
 	}

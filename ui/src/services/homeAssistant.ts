@@ -2,6 +2,10 @@ import { API_BASE, handleResponse, openAPIWebSocket } from './api'
 
 interface HomeAssistantStatus {
   configured: boolean
+  connected: boolean
+  synced: boolean
+  entities: number
+  connected_at?: string
   error?: string
 }
 

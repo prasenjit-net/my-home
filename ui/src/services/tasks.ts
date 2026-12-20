@@ -1,0 +1,152 @@
+import { API_BASE, handleResponse } from './api'
+
+export type TaskState = 'draft' | 'active' | 'paused' | 'blocked' | 'draining' | 'completed' | 'cancelled'
+
+export interface TaskSummary {
+  id: string
+  name: string
+  state: TaskState
+  state_reason?: string
+  revision: number
+  created_at: string
+  created_by: string
+  triggers: string[]
+  next_due?: string
+  admitted_runs: number
+  run_limit?: number
+  cutoff?: string
+  outstanding_runs: number
+  last_outcome?: string
+  last_outcome_at?: string
+  problem: boolean
+  activated_at?: string
+}
+
+export interface Observation {
+  available: boolean
+  value: unknown
+  reason?: string
+  captured_at?: string
+  last_changed?: string
+  last_updated?: string
+}
+
+export type Snapshot = Record<string, Observation>
+
+export interface Occurrence {
+  id: number
+  trigger_id: string
+  due_at: string
+  expires_at?: string
+  outcome: string
+  decided_at?: string
+  snapshot?: Snapshot
+  run_id?: string
+  run_state?: string
+  run_outcome?: string
+}
+
+export interface TaskDetail extends TaskSummary {
+  definition: Record<string, unknown>
+  stop: string
+  summary: string
+  occurrences: Occurrence[]
+}
+
+export interface TraceEntry {
+  step_id?: string
+  kind: string
+  result: string
+  detail?: string
+  at: string
+}
+
+export interface StepAttempt {
+  step_id: string
+  number: number
+  request: unknown
+  result?: { status?: string; error?: string; reconciled?: boolean }
+  observed_state?: Record<string, { state: string; matches: boolean; observed_at: string }>
+  started_at?: string
+  completed_at?: string
+}
+
+export interface RunDetail {
+  id: string
+  task_id: string
+  task_name: string
+  revision: number
+  trigger_id: string
+  due_at: string
+  admitted_at?: string
+  state: string
+  outcome?: string
+  claimed_at?: string
+  completed_at?: string
+  admission_snapshot?: Snapshot
+  snapshot?: Snapshot
+  gate_result?: string
+  trace: TraceEntry[]
+  attempts: StepAttempt[]
+}
+
+export interface ProblemCount {
+  total: number
+  failed: number
+  partial: number
+  uncertain: number
+  missed: number
+  blocked: number
+}
+
+export interface TaskFilter {
+  state?: string
+  problems?: boolean
+}
+
+const post = async (path: string) => {
+  const response = await fetch(`${API_BASE}${path}`, { method: 'POST' })
+  if (response.status === 204) return undefined
+  return handleResponse<TaskDetail>(response)
+}
+
+export const tasksApi = {
+  list: async (filter: TaskFilter) => {
+    const params = new URLSearchParams()
+    if (filter.state) params.set('state', filter.state)
+    if (filter.problems) params.set('problems', '1')
+    return handleResponse<{ tasks: TaskSummary[]; more: boolean }>(await fetch(`${API_BASE}/tasks?${params}`))
+  },
+  get: async (id: string) => handleResponse<TaskDetail>(await fetch(`${API_BASE}/tasks/${encodeURIComponent(id)}`)),
+  run: async (id: string) => handleResponse<RunDetail>(await fetch(`${API_BASE}/runs/${encodeURIComponent(id)}`)),
+  problems: async () => handleResponse<ProblemCount>(await fetch(`${API_BASE}/tasks/problems`)),
+  acknowledge: async () => { await post('/tasks/problems/acknowledge') },
+  lifecycle: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'cancel' }) =>
+    post(`/tasks/${encodeURIComponent(id)}/${action}`) as Promise<TaskDetail>,
+}
+
+const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' })
+
+export function formatTime(value?: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : time.format(date)
+}
+
+export const problemOutcomes = new Set(['failed', 'partial', 'uncertain', 'missed', 'blocked'])
+
+export function outcomeTone(value?: string) {
+  if (!value) return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+  if (problemOutcomes.has(value)) return 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
+  if (['succeeded', 'completed', 'active', 'admitted'].includes(value)) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+  if (['queued', 'running', 'draining', 'paused', 'draft', 'planned'].includes(value)) return 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+  return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+}
+
+export const outcomeLabels: Record<string, string> = {
+  gate_false: 'suppressed (gate)',
+  gate_indeterminate: 'suppressed (gate unknown)',
+  after_stop: 'after stop',
+  gate_recheck_false: 'skipped (gate recheck)',
+  gate_recheck_indeterminate: 'skipped (gate unknown)',
+}

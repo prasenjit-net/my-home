@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/prasenjit-net/my-home/internal/tasks"
 )
 
 const (
@@ -53,7 +55,10 @@ type toolDefinition struct {
 type tool struct {
 	definition toolDefinition
 	source     string
-	run        func(context.Context, map[string]any) (string, error)
+	// mutating tools commit changes. When one succeeds and the turn later
+	// fails, the session keeps the exchange so the model knows what happened.
+	mutating bool
+	run      func(context.Context, map[string]any) (string, error)
 }
 
 type toolActivity struct {
@@ -76,6 +81,9 @@ type agent struct {
 	logger *slog.Logger
 }
 
+// run answers one user message. On error it returns a nil history, unless a
+// mutating tool committed a change: then it returns the history so far, with
+// every tool call answered, and a reply naming what was saved.
 func (a *agent) run(ctx context.Context, previous []conversationItem, text string) ([]conversationItem, chatMessage, error) {
 	history := append(previous, conversationItem{userText: text})
 	if exceedsHistory(history) {
@@ -92,40 +100,65 @@ func (a *agent) run(ctx context.Context, previous []conversationItem, text strin
 	}
 
 	reply := chatMessage{Role: "assistant", Notices: notices}
+	var committed []string
+	fail := func(err error, unanswered []toolCall, why string) ([]conversationItem, chatMessage, error) {
+		if len(committed) == 0 {
+			return nil, chatMessage{}, err
+		}
+		for _, call := range unanswered {
+			history = append(history, conversationItem{callID: call.id, toolOutput: "Not run: " + why})
+		}
+		reply.Text = "This turn failed after saving changes: " + strings.Join(committed, "; ") + ". Check them before asking again."
+		return history, reply, err
+	}
 	for round := 0; round <= maxToolRounds; round++ {
 		result, err := a.model.complete(ctx, history, definitions)
 		if err != nil {
-			return nil, chatMessage{}, err
+			return fail(err, nil, "")
 		}
 		history = append(history, result.items...)
 		if exceedsHistory(history) {
-			return nil, chatMessage{}, errHistoryLimit
+			return fail(errHistoryLimit, result.calls, "the context limit was reached.")
 		}
 		if len(result.calls) == 0 {
 			reply.Text = result.text
 			return history, reply, nil
 		}
 		if round == maxToolRounds || len(reply.Tools)+len(result.calls) > maxToolCalls {
-			return nil, chatMessage{}, errToolLimit
+			return fail(errToolLimit, result.calls, "the tool-call limit was reached.")
 		}
 
-		for _, call := range result.calls {
+		for i, call := range result.calls {
 			if err := ctx.Err(); err != nil {
-				return nil, chatMessage{}, err
+				return fail(err, result.calls[i:], "the turn ended first.")
 			}
 			entry := byName[call.name]
 			output, runErr := runTool(ctx, entry, call.arguments)
 			if runErr != nil && output == "" {
 				output = runErr.Error()
 			}
+			if runErr == nil && entry.mutating {
+				if note := commitNote(output); note != "" {
+					committed = append(committed, note)
+				}
+			}
 			reply.Tools = append(reply.Tools, toolActivity{Name: call.name, Source: entry.source, OK: runErr == nil})
 			history = append(history, conversationItem{callID: call.id, toolOutput: limitText(output, maxToolOutput)})
 		}
 		if exceedsHistory(history) {
-			return nil, chatMessage{}, errHistoryLimit
+			return fail(errHistoryLimit, nil, "")
 		}
 	}
-	return nil, chatMessage{}, errToolLimit
+	return fail(errToolLimit, nil, "")
+}
+
+// commitNote reads the "note" a mutating tool includes in its JSON output.
+func commitNote(output string) string {
+	var result struct {
+		Note string `json:"note"`
+	}
+	_ = json.Unmarshal([]byte(output), &result)
+	return result.Note
 }
 
 func exceedsHistory(history []conversationItem) bool {
@@ -158,8 +191,8 @@ func limitText(text string, maxBytes int) string {
 	return strings.ToValidUTF8(text[:maxBytes], "") + "\n[Output truncated]"
 }
 
-func nativeTools(appName, buildVersion string) []tool {
-	return []tool{
+func nativeTools(appName, buildVersion string, taskService *tasks.Service) []tool {
+	native := []tool{
 		{
 			definition: toolDefinition{
 				name: "get_current_time", description: "Get the current time in UTC or an IANA time zone such as America/Los_Angeles.",
@@ -198,4 +231,8 @@ func nativeTools(appName, buildVersion string) []tool {
 			},
 		},
 	}
+	if taskService != nil {
+		native = append(native, taskTools(taskService)...)
+	}
+	return native
 }

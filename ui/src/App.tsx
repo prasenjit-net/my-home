@@ -2,11 +2,9 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import AgentPage from './pages/AgentPage'
 import DashboardPage from './pages/DashboardPage'
-import LightEventsPage from './pages/LightEventsPage'
 import SettingsPage from './pages/SettingsPage'
 import TaskDetailPage from './pages/TaskDetailPage'
 import TasksPage from './pages/TasksPage'
-import VoicePage from './pages/VoicePage'
 
 function App() {
   return (
@@ -15,11 +13,11 @@ function App() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="examples" element={<Navigate to="/dashboard" replace />} />
-        <Route path="light-events" element={<LightEventsPage />} />
+        <Route path="light-events" element={<Navigate to="/dashboard" replace />} />
         <Route path="agent" element={<AgentPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="tasks/:id" element={<TaskDetailPage />} />
-        <Route path="voice" element={<VoicePage />} />
+        <Route path="voice" element={<Navigate to="/agent" replace />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>

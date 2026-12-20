@@ -34,6 +34,8 @@ type Revision struct {
 	// ReplaceQueued cancels admitted runs that have not started, instead of
 	// letting them run the revision they were admitted under.
 	ReplaceQueued bool
+	// Template records the template the definition was instantiated from.
+	Template *TemplateUse
 }
 
 type RevisionOutcome struct {
@@ -116,10 +118,15 @@ func (s *Store) Revise(ctx context.Context, request Revision, now time.Time, gra
 	}
 
 	next := current.Revision + 1
+	templateID, templateVersion, templateParameters, err := request.Template.columns()
+	if err != nil {
+		return RevisionOutcome{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key, created_at, author_owner, note)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, request.TaskID, next, string(data), request.SessionID, request.OperationKey,
-		timestamp(now), request.OwnerID, strings.TrimSpace(request.Note)); err != nil {
+		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key, created_at, author_owner, note,
+			template_id, template_version, template_parameters)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, request.TaskID, next, string(data), request.SessionID, request.OperationKey,
+		timestamp(now), request.OwnerID, strings.TrimSpace(request.Note), templateID, templateVersion, templateParameters); err != nil {
 		return RevisionOutcome{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET current_revision = ?, cutoff_at = ? WHERE id = ?`,
@@ -294,6 +301,8 @@ type RevisionView struct {
 	Definition Definition `json:"definition"`
 	Runs       int        `json:"admitted_runs"`
 	OwnerID    string     `json:"-"`
+	// Template is the template the revision was instantiated from.
+	Template *TemplateUse `json:"template,omitempty"`
 }
 
 // Revisions lists a task's revisions, newest first, with what changed from
@@ -301,7 +310,8 @@ type RevisionView struct {
 func (s *Store) Revisions(ctx context.Context, taskID string) ([]RevisionView, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT r.revision, r.created_at, r.note, r.definition, COALESCE(r.author_owner, ''),
-			(SELECT COUNT(*) FROM occurrences o WHERE o.task_id = r.task_id AND o.revision = r.revision AND o.outcome = 'admitted')
+			(SELECT COUNT(*) FROM occurrences o WHERE o.task_id = r.task_id AND o.revision = r.revision AND o.outcome = 'admitted'),
+			r.template_id, r.template_version, r.template_parameters
 		FROM task_revisions r WHERE r.task_id = ? ORDER BY r.revision`, taskID)
 	if err != nil {
 		return nil, err
@@ -310,11 +320,14 @@ func (s *Store) Revisions(ctx context.Context, taskID string) ([]RevisionView, e
 	var views []RevisionView
 	for rows.Next() {
 		var view RevisionView
-		var created sql.NullString
+		var created, templateID, templateParameters sql.NullString
+		var templateVersion sql.NullInt64
 		var definition string
-		if err := rows.Scan(&view.Revision, &created, &view.Note, &definition, &view.OwnerID, &view.Runs); err != nil {
+		if err := rows.Scan(&view.Revision, &created, &view.Note, &definition, &view.OwnerID, &view.Runs,
+			&templateID, &templateVersion, &templateParameters); err != nil {
 			return nil, err
 		}
+		view.Template = scanTemplateUse(templateID, templateParameters, templateVersion)
 		view.CreatedAt = parseNullable(created)
 		if err := json.Unmarshal([]byte(definition), &view.Definition); err != nil {
 			return nil, err

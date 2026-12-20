@@ -24,6 +24,7 @@ const (
 var (
 	identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	entityID   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z0-9_]+$`)
+	notifyName = regexp.MustCompile(`^notify\.[a-z0-9_]{1,64}$`)
 	clockTime  = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	weekdays   = map[string]time.Weekday{
 		"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
@@ -41,6 +42,16 @@ type Definition struct {
 	Actions       []Step     `json:"actions"`
 	Stop          *Stop      `json:"stop,omitempty"`
 	Execution     Execution  `json:"execution"`
+	// OnProblem notifies through Home Assistant when a run fails, only partly
+	// completes, or is uncertain, when an occurrence is missed, or when the
+	// task is blocked.
+	OnProblem *ProblemNotice `json:"on_problem,omitempty"`
+}
+
+// ProblemNotice names the notify service that hears about a task's problems.
+// The notification is sent outside the task's steps and run budget.
+type ProblemNotice struct {
+	Service string `json:"service"`
 }
 
 type Execution struct {
@@ -320,6 +331,13 @@ func (d Definition) Validate() error {
 	}
 	if expanded(d.Actions) > maxExpanded {
 		return invalid("actions", fmt.Sprintf("would run more than %d steps once repeats are expanded", maxExpanded))
+	}
+	return d.OnProblem.validate()
+}
+
+func (n *ProblemNotice) validate() error {
+	if n != nil && !notifyName.MatchString(n.Service) {
+		return invalid("on_problem.service", "must be a Home Assistant notify service such as notify.mobile_app_phone")
 	}
 	return nil
 }

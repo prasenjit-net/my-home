@@ -34,7 +34,9 @@ type RuntimeOptions struct {
 	// WaitRecheck is how often a wait_for step rechecks its condition when no
 	// state change has woken it.
 	WaitRecheck time.Duration
-	Logger      *slog.Logger
+	// AppURL, when set, links problem notifications to the task page.
+	AppURL string
+	Logger *slog.Logger
 }
 
 // Runtime schedules due occurrences and executes admitted runs. It runs one
@@ -46,6 +48,8 @@ type Runtime struct {
 	work   chan struct{}
 	// refresh asks the event loop to reload which tasks watch which entities.
 	refresh chan struct{}
+	// notices asks the notifier to deliver pending problem notifications.
+	notices chan struct{}
 
 	mu           sync.Mutex
 	started      bool
@@ -88,6 +92,7 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 	return &Runtime{
 		opts: opts, bootID: rand.Text(),
 		wake: make(chan struct{}, 1), work: make(chan struct{}, opts.Workers), refresh: make(chan struct{}, 1),
+		notices: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -112,7 +117,11 @@ func (r *Runtime) Start(ctx context.Context) error {
 	claimCtx, cancelClaims := context.WithCancel(context.Background())
 	workCtx, cancelWork := context.WithCancel(context.Background())
 	r.cancelClaims, r.cancelWork, r.started = cancelClaims, cancelWork, true
-	r.wg.Add(1)
+	r.wg.Add(2)
+	go func() {
+		defer r.wg.Done()
+		r.notifier(claimCtx)
+	}()
 	go func() {
 		defer r.wg.Done()
 		r.reconcile(workCtx, pending)
@@ -224,7 +233,7 @@ func (r *Runtime) schedule(ctx context.Context) {
 		}
 		return
 	}
-	admitted := false
+	admitted, missed := false, false
 	for _, occurrence := range due {
 		if occurrence.Definition.Condition != nil && !r.opts.Home.Synced() && !occurrence.Missed(now) {
 			continue
@@ -240,9 +249,13 @@ func (r *Runtime) schedule(ctx context.Context) {
 		r.opts.Logger.Info("task occurrence", "task_id", occurrence.TaskID, "trigger_id", occurrence.TriggerID,
 			"outcome", result.Outcome, "run_id", result.RunID)
 		admitted = admitted || result.RunID != ""
+		missed = missed || result.Outcome == "missed"
 	}
 	if admitted {
 		r.signalWorkers()
+	}
+	if missed {
+		r.signalNotices()
 	}
 }
 

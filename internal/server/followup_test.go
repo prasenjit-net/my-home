@@ -188,3 +188,103 @@ func TestWaitsSurviveRestartAndWakeOnHomeAssistantEvents(t *testing.T) {
 		t.Fatalf("Home Assistant calls = %+v", calls)
 	}
 }
+
+// TestAgentSavesTemplateAndTaskNotifiesOnFailure saves a template from chat,
+// instantiates it into a task with on_problem, and checks that a refused
+// action sends exactly one notification through Home Assistant, which a
+// restart does not resend.
+func TestAgentSavesTemplateAndTaskNotifiesOnFailure(t *testing.T) {
+	model := &scriptedModel{t: t}
+	h := newHarness(t, model)
+	session := h.openSession()
+	var body map[string]any
+	if err := json.Unmarshal([]byte(`{"schema_version":1,"name":"Turn off {{light}} in {{after}}",
+		"triggers":[{"id":"timer","type":"timed_once","after":"{{after}}"}],
+		"actions":[{"id":"off","type":"ha_service","service":"light.turn_off","targets":["{{light}}"]}],
+		"on_problem":{"service":"notify.mobile_app_test_phone"}}`), &body); err != nil {
+		t.Fatal(err)
+	}
+	model.steps = []func(http.ResponseWriter, []map[string]any){
+		callTool("c1", "save_task_template", map[string]any{
+			"id": "off_with_alert", "name": "Turn a light off and alert on failure", "definition": body,
+			"parameters": []map[string]any{
+				{"name": "light", "type": "entity", "domain": "light"},
+				{"name": "after", "type": "duration", "default": "5m"},
+			},
+		}),
+		func(w http.ResponseWriter, input []map[string]any) {
+			if saved := toolOutput(input, "c1"); saved["version"] != 1.0 {
+				t.Errorf("save_task_template = %v", saved)
+			}
+			callTool("c2", "preview_task", map[string]any{"template": map[string]any{
+				"id": "off_with_alert", "parameters": map[string]any{"light": "light.office_desk_light", "after": "1m"},
+			}})(w, input)
+		},
+		func(w http.ResponseWriter, input []map[string]any) {
+			preview := toolOutput(input, "c2")
+			if preview["ok"] != true || preview["template"] == nil {
+				t.Errorf("preview = %v", preview)
+			}
+			callTool("c3", "create_task", map[string]any{"preview_token": preview["preview_token"]})(w, input)
+		},
+		func(w http.ResponseWriter, input []map[string]any) {
+			if created := toolOutput(input, "c3"); created["task_id"] == nil {
+				t.Errorf("create_task = %v", created)
+			}
+			answer("Saved the template and created the task.")(w, input)
+		},
+	}
+	h.decode(h.request(http.MethodPost, "/api/agent/sessions/"+session+"/messages",
+		`{"message":"Save a template that turns a light off and alerts my phone if it fails, then use it for the desk light in a minute."}`), http.StatusOK, nil)
+	list, _, err := h.app.tasks.List(t.Context(), tasks.TaskFilter{})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("tasks = %+v, %v", list, err)
+	}
+	id := list[0].ID
+
+	h.fake.SetDomainStatus("light", http.StatusBadRequest)
+	h.stop()
+	h.clock.Advance(time.Minute)
+	h.start()
+	notify := func() []map[string]any {
+		var found []map[string]any
+		for _, call := range h.fake.Calls() {
+			if call.Domain == "notify" {
+				found = append(found, call.Data)
+			}
+		}
+		return found
+	}
+	h.eventually("notification", func() bool { return len(notify()) == 1 })
+	sent := notify()[0]
+	if _, ok := sent["entity_id"]; ok || sent["title"] != "my-home task: Turn off light.office_desk_light in 1m" ||
+		!strings.HasPrefix(sent["message"].(string), "A run failed") {
+		t.Fatalf("notification = %v", sent)
+	}
+	var detail struct {
+		Template      *tasks.TemplateUse `json:"template"`
+		Notifications []tasks.Notice     `json:"notifications"`
+	}
+	h.eventually("notification recorded", func() bool {
+		h.decode(h.request(http.MethodGet, "/api/tasks/"+id, ""), http.StatusOK, &detail)
+		return len(detail.Notifications) == 1 && detail.Notifications[0].State == "sent"
+	})
+	if detail.Template == nil || detail.Template.ID != "off_with_alert" || detail.Template.Version != 1 {
+		t.Fatalf("template provenance = %+v", detail.Template)
+	}
+	var templates struct {
+		Templates []tasks.Template `json:"templates"`
+	}
+	h.decode(h.request(http.MethodGet, "/api/task-templates", ""), http.StatusOK, &templates)
+	if len(templates.Templates) != 3 || templates.Templates[2].ID != "off_with_alert" {
+		t.Fatalf("templates = %+v", templates)
+	}
+	h.decode(h.request(http.MethodGet, "/api/task-templates/off_with_alert?version=2", ""), http.StatusNotFound, nil)
+
+	h.stop()
+	h.start()
+	time.Sleep(100 * time.Millisecond)
+	if len(notify()) != 1 {
+		t.Fatalf("the notification was resent after a restart: %d", len(notify()))
+	}
+}

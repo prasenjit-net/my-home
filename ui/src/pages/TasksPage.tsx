@@ -1,11 +1,37 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCheck, ListChecks, MessageSquare } from 'lucide-react'
+import { CheckCheck, LayoutTemplate, ListChecks, MessageSquare } from 'lucide-react'
 import SectionHeader from '../components/SectionHeader'
 import OutcomeBadge from '../components/OutcomeBadge'
 import HomeAssistantHealth from '../components/HomeAssistantHealth'
-import { formatTime, outcomeLabels, tasksApi } from '../services/tasks'
+import { formatTime, outcomeLabels, tasksApi, type TemplateParameter } from '../services/tasks'
+
+function describeParameter(parameter: TemplateParameter) {
+  const kind = parameter.domain ? `${parameter.domain} entity` : parameter.type
+  return parameter.default === undefined ? `${parameter.name} (${kind})` : `${parameter.name} (${kind}, default ${String(parameter.default)})`
+}
+
+function Templates() {
+  const templates = useQuery({ queryKey: ['tasks', 'templates'], queryFn: tasksApi.templates })
+  if (!templates.data || templates.data.templates.length === 0) return null
+  return (
+    <section aria-labelledby="templates-title" className={`${card} p-5`}>
+      <h2 id="templates-title" className="flex items-center gap-2 text-sm font-semibold"><LayoutTemplate aria-hidden="true" className="h-4 w-4" /> Templates</h2>
+      <p className="mt-1 text-xs text-gray-600 dark:text-slate-400">Ask Agent chat to use one, such as “turn off the porch light in 20 minutes using the template”, or to save a task as a new template.</p>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+        {templates.data.templates.map((template) => (
+          <li key={template.id} className="rounded-xl border border-gray-200 p-3 text-sm dark:border-slate-800">
+            <p className="font-medium">{template.name}</p>
+            <p className="text-xs text-gray-500 dark:text-slate-400"><code>{template.id}</code> · version {template.version}{template.builtin && ' · built in'}</p>
+            {template.description && <p className="mt-1 text-xs">{template.description}</p>}
+            <p className="mt-1 text-xs text-gray-600 dark:text-slate-300">Parameters: {template.parameters.map(describeParameter).join(', ') || 'none'}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 const states = ['', 'active', 'draft', 'paused', 'blocked', 'draining', 'completed', 'cancelled']
 const card = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
@@ -113,6 +139,8 @@ export default function TasksPage() {
           </div>
         )}
       </section>
+
+      <Templates />
     </div>
   )
 }

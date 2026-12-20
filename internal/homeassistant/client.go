@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -508,6 +509,43 @@ func (c *Client) CallService(ctx context.Context, domain, service string, data m
 		return &CallError{Definite: true, Status: response.StatusCode, Err: fmt.Errorf("HTTP %d", response.StatusCode)}
 	}
 	return nil
+}
+
+// Services lists the service names Home Assistant offers, by domain.
+func (c *Client) Services(ctx context.Context) (map[string][]string, error) {
+	if c.setupError != "" {
+		return nil, errors.New(c.setupError)
+	}
+	ctx, cancel := context.WithTimeout(ctx, serviceTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.restBase.JoinPath("services").String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+c.accessToken)
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("list Home Assistant services: HTTP %d", response.StatusCode)
+	}
+	var domains []struct {
+		Domain   string                     `json:"domain"`
+		Services map[string]json.RawMessage `json:"services"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&domains); err != nil {
+		return nil, fmt.Errorf("decode Home Assistant services: %w", err)
+	}
+	services := make(map[string][]string, len(domains))
+	for _, domain := range domains {
+		for name := range domain.Services {
+			services[domain.Domain] = append(services[domain.Domain], name)
+		}
+		slices.Sort(services[domain.Domain])
+	}
+	return services, nil
 }
 
 func notSent(err error) bool {

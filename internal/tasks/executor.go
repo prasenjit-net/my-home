@@ -223,6 +223,7 @@ func (r *Runtime) finish(ctx context.Context, run Run, state, outcome string, sn
 		r.opts.Logger.Error("finish task run", "run_id", run.ID, "error", err)
 		return
 	}
+	r.signalNotices()
 	r.opts.Logger.Info("task run finished", "task_id", run.TaskID, "run_id", run.ID, "state", state, "outcome", outcome)
 }
 
@@ -378,6 +379,7 @@ func (e *execution) service(step Step) bool {
 		if blockErr := r.opts.Store.Block(store, e.run.TaskID, err.Error(), r.now()); blockErr != nil && !errors.Is(blockErr, ErrTaskState) {
 			r.opts.Logger.Error("block task", "task_id", e.run.TaskID, "error", blockErr)
 		}
+		r.signalNotices()
 		return true
 	}
 

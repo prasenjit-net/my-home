@@ -33,6 +33,7 @@ type Server struct {
 
 	mu              sync.Mutex
 	serviceStatus   int
+	domainStatus    map[string]int
 	serviceDelay    time.Duration
 	holdStates      bool
 	temperatureUnit string
@@ -61,6 +62,7 @@ func New(t testing.TB) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/websocket", s.websocket)
 	mux.HandleFunc("POST /api/services/{domain}/{service}", s.service)
+	mux.HandleFunc("GET /api/services", s.services)
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
@@ -271,6 +273,22 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// services lists the services the fake supports, including two notify
+// services for problem notifications.
+func (s *Server) services(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	empty := map[string]any{}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode([]map[string]any{
+		{"domain": "light", "services": map[string]any{"turn_on": empty, "turn_off": empty, "toggle": empty}},
+		{"domain": "climate", "services": map[string]any{"set_temperature": empty}},
+		{"domain": "notify", "services": map[string]any{"persistent_notification": empty, "mobile_app_test_phone": empty}},
+	})
+}
+
 func (s *Server) service(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+Token {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -297,8 +315,12 @@ func (s *Server) service(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, call)
 	s.notifyLocked()
-	if s.serviceStatus != 0 && s.serviceStatus != http.StatusOK {
-		http.Error(w, "refused", s.serviceStatus)
+	status := s.serviceStatus
+	if domain, ok := s.domainStatus[call.Domain]; ok {
+		status = domain
+	}
+	if status != 0 && status != http.StatusOK {
+		http.Error(w, "refused", status)
 		return
 	}
 	if call.Domain == "climate" && call.Service == "set_temperature" {
@@ -357,6 +379,17 @@ func (s *Server) SetServiceStatus(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serviceStatus = status
+}
+
+// SetDomainStatus makes service calls in one domain answer with status,
+// overriding SetServiceStatus for that domain.
+func (s *Server) SetDomainStatus(domain string, status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.domainStatus == nil {
+		s.domainStatus = map[string]int{}
+	}
+	s.domainStatus[domain] = status
 }
 
 // SetServiceDelay holds each service call before it is answered.

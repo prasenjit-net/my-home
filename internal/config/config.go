@@ -44,11 +44,14 @@ type UIConfig struct {
 }
 
 type TasksConfig struct {
-	DatabasePath    string        `mapstructure:"database_path" yaml:"database_path"`
-	AllowedActions  []string      `mapstructure:"allowed_actions" yaml:"allowed_actions"`
-	AllowedEntities []string      `mapstructure:"allowed_entities" yaml:"allowed_entities"`
-	LateGrace       time.Duration `mapstructure:"late_grace" yaml:"late_grace"`
-	ShutdownDrain   time.Duration `mapstructure:"shutdown_drain" yaml:"shutdown_drain"`
+	DatabasePath    string   `mapstructure:"database_path" yaml:"database_path"`
+	AllowedActions  []string `mapstructure:"allowed_actions" yaml:"allowed_actions"`
+	AllowedEntities []string `mapstructure:"allowed_entities" yaml:"allowed_entities"`
+	// AllowedNotifications lists the notify services a task's on_problem may
+	// use: exact names, or a prefix ending in *.
+	AllowedNotifications []string      `mapstructure:"allowed_notifications" yaml:"allowed_notifications"`
+	LateGrace            time.Duration `mapstructure:"late_grace" yaml:"late_grace"`
+	ShutdownDrain        time.Duration `mapstructure:"shutdown_drain" yaml:"shutdown_drain"`
 }
 
 func Default() Config {
@@ -75,11 +78,12 @@ func Default() Config {
 			DevProxyURL: "http://localhost:5173",
 		},
 		Tasks: TasksConfig{
-			DatabasePath:    "data/my-home.db",
-			AllowedActions:  []string{"light.turn_on", "light.turn_off", "climate.set_temperature"},
-			AllowedEntities: []string{"light.*", "climate.*"},
-			LateGrace:       15 * time.Minute,
-			ShutdownDrain:   10 * time.Second,
+			DatabasePath:         "data/my-home.db",
+			AllowedActions:       []string{"light.turn_on", "light.turn_off", "climate.set_temperature"},
+			AllowedEntities:      []string{"light.*", "climate.*"},
+			AllowedNotifications: []string{"notify.persistent_notification", "notify.mobile_app_*"},
+			LateGrace:            15 * time.Minute,
+			ShutdownDrain:        10 * time.Second,
 		},
 	}
 }
@@ -111,6 +115,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("tasks.database_path", defaults.Tasks.DatabasePath)
 	v.SetDefault("tasks.allowed_actions", defaults.Tasks.AllowedActions)
 	v.SetDefault("tasks.allowed_entities", defaults.Tasks.AllowedEntities)
+	v.SetDefault("tasks.allowed_notifications", defaults.Tasks.AllowedNotifications)
 	v.SetDefault("tasks.late_grace", defaults.Tasks.LateGrace)
 	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
 }
@@ -186,6 +191,7 @@ tasks:
   database_path: data/my-home.db
   allowed_actions: [light.turn_on, light.turn_off, climate.set_temperature]
   allowed_entities: ["light.*", "climate.*"]
+  allowed_notifications: [notify.persistent_notification, "notify.mobile_app_*"]
   late_grace: 15m
   shutdown_drain: 10s
 `

@@ -40,6 +40,8 @@ func mountTasks(r chi.Router, service *tasks.Service) {
 		r.Get("/tasks/{id}/revisions", routes.revisions)
 		r.Get("/tasks/{id}/dry-run", routes.dryRun)
 		r.Get("/runs/{id}", routes.run)
+		r.Get("/task-templates", routes.templates)
+		r.Get("/task-templates/{id}", routes.template)
 		r.Group(func(r chi.Router) {
 			r.Use(routes.origins.Handler)
 			r.Post("/tasks/problems/acknowledge", routes.acknowledge)
@@ -131,6 +133,29 @@ func (t *taskRoutes) dryRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, result)
+}
+
+func (t *taskRoutes) templates(w http.ResponseWriter, r *http.Request) {
+	templates, err := t.service.Templates(r.Context())
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"templates": templates})
+}
+
+func (t *taskRoutes) template(w http.ResponseWriter, r *http.Request) {
+	version, _ := strconv.Atoi(r.URL.Query().Get("version"))
+	template, err := t.service.Template(r.Context(), chi.URLParam(r, "id"), version)
+	if errors.Is(err, tasks.ErrTemplateNotFound) {
+		respondError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, template)
 }
 
 func (t *taskRoutes) run(w http.ResponseWriter, r *http.Request) {

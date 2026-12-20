@@ -148,29 +148,24 @@ func (s *Store) TaskSummary(ctx context.Context, id string) (TaskSummary, error)
 	return scanSummary(row)
 }
 
+// listTasksQuery filters by state and pages backwards by creation time; an
+// empty state or cursor matches every task.
+const listTasksQuery = `SELECT ` + summaryColumns + `
+	FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision
+	WHERE (?1 = '' OR t.state = ?1)
+	AND (?2 = '' OR (t.created_at, t.id) < (SELECT created_at, id FROM tasks WHERE id = ?2))
+	ORDER BY t.created_at DESC, t.id DESC LIMIT ?3`
+
 func (s *Store) ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummary, bool, error) {
 	if filter.Limit < 1 || filter.Limit > 100 {
 		filter.Limit = 50
 	}
-	query := `SELECT ` + summaryColumns + `
-		FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision WHERE 1 = 1`
-	var args []any
-	if filter.State != "" {
-		query += ` AND t.state = ?`
-		args = append(args, filter.State)
-	}
-	if filter.Before != "" {
-		query += ` AND (t.created_at, t.id) < (SELECT created_at, id FROM tasks WHERE id = ?)`
-		args = append(args, filter.Before)
-	}
-	query += ` ORDER BY t.created_at DESC, t.id DESC LIMIT ?`
 	// Problem filtering happens after scanning, so read ahead generously.
 	fetch := filter.Limit + 1
 	if filter.Problems {
 		fetch = 500
 	}
-	args = append(args, fetch)
-	rows, err := s.reader.QueryContext(ctx, query, args...)
+	rows, err := s.reader.QueryContext(ctx, listTasksQuery, filter.State, filter.Before, fetch)
 	if err != nil {
 		return nil, false, err
 	}

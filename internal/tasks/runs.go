@@ -144,22 +144,29 @@ func (s *Store) Recover(ctx context.Context, bootID string, now time.Time) ([]st
 	}
 	// A run with no attempt and no recorded progress has done nothing yet, so
 	// it can start over. One with progress, such as a wait already under way,
-	// resumes from its journal so the wait keeps its deadline.
-	const fresh = `NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
-		AND NOT EXISTS (SELECT 1 FROM run_progress WHERE run_id = runs.id AND step_key <> '$start')`
+	// resumes from its journal so the wait keeps its deadline. Each statement
+	// spells out that "fresh" test so the SQL stays a plain literal.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'cancelled', completed_at = ?
-		WHERE state = 'interrupted' AND `+fresh+`
+		WHERE state = 'interrupted'
+		AND NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
+		AND NOT EXISTS (SELECT 1 FROM run_progress WHERE run_id = runs.id AND step_key <> '$start')
 		AND occurrence_id IN (SELECT o.id FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.state = 'cancelled')`,
 		timestamp(now)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM run_progress WHERE run_id IN (SELECT id FROM runs WHERE state = 'interrupted' AND `+fresh+`)`); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM run_progress WHERE run_id IN (
+			SELECT id FROM runs WHERE state = 'interrupted'
+			AND NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
+			AND NOT EXISTS (SELECT 1 FROM run_progress p WHERE p.run_id = runs.id AND p.step_key <> '$start'))`); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'queued', claimed_by = NULL, claimed_at = NULL
-		WHERE state = 'interrupted' AND `+fresh); err != nil {
+		WHERE state = 'interrupted'
+		AND NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
+		AND NOT EXISTS (SELECT 1 FROM run_progress WHERE run_id = runs.id AND step_key <> '$start')`); err != nil {
 		return nil, err
 	}
 	if err := expireQueued(ctx, tx, now); err != nil {

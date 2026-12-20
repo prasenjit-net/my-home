@@ -269,3 +269,34 @@ func validateSteps(steps []Step, path string, inputs map[string]Input, seen map[
 	}
 	return nil
 }
+
+// StopRule is the effective stop policy. Every v1 trigger set accepted so far
+// is finite, so the derived rule is once.
+type StopRule struct {
+	Once    bool       `json:"once,omitempty"`
+	MaxRuns *int       `json:"max_runs,omitempty"`
+	Until   *time.Time `json:"until,omitempty"`
+}
+
+func (d Definition) StopRule() StopRule {
+	one := 1
+	return StopRule{Once: true, MaxRuns: &one}
+}
+
+// Describe summarizes the stop rule for people.
+func (s StopRule) Describe() string {
+	if s.Once {
+		return "once: stops after the first admitted run"
+	}
+	var parts []string
+	if s.MaxRuns != nil {
+		parts = append(parts, fmt.Sprintf("after %d admitted runs", *s.MaxRuns))
+	}
+	if s.Until != nil {
+		parts = append(parts, "before "+s.Until.UTC().Format(time.RFC3339))
+	}
+	if len(parts) == 0 {
+		return "never stops on its own"
+	}
+	return "stops " + strings.Join(parts, " or ")
+}

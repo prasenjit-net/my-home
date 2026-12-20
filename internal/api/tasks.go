@@ -1,0 +1,163 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/prasenjit-net/my-home/internal/agent"
+	"github.com/prasenjit-net/my-home/internal/tasks"
+)
+
+// taskRoutes serves monitoring and lifecycle routes. Creation and edits stay
+// in Agent chat.
+type taskRoutes struct {
+	service *tasks.Service
+	origins *http.CrossOriginProtection
+}
+
+type taskListItem struct {
+	tasks.TaskSummary
+	CreatedBy string `json:"created_by"`
+}
+
+type taskDetail struct {
+	tasks.TaskDetail
+	CreatedBy string `json:"created_by"`
+}
+
+func mountTasks(r chi.Router, service *tasks.Service) {
+	routes := &taskRoutes{service: service, origins: http.NewCrossOriginProtection()}
+	r.Group(func(r chi.Router) {
+		r.Use(routes.available)
+		r.Get("/tasks", routes.list)
+		r.Get("/tasks/problems", routes.problems)
+		r.Get("/tasks/{id}", routes.get)
+		r.Get("/tasks/{id}/runs", routes.runs)
+		r.Get("/runs/{id}", routes.run)
+		r.Group(func(r chi.Router) {
+			r.Use(routes.origins.Handler)
+			r.Post("/tasks/problems/acknowledge", routes.acknowledge)
+			r.Post("/tasks/{id}/pause", routes.lifecycle((*tasks.Service).Pause))
+			r.Post("/tasks/{id}/resume", routes.lifecycle((*tasks.Service).Resume))
+			r.Post("/tasks/{id}/cancel", routes.lifecycle((*tasks.Service).Cancel))
+		})
+	})
+}
+
+func (t *taskRoutes) available(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if t.service == nil {
+			respondError(w, http.StatusServiceUnavailable, "The task runtime is not running.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func createdBy(r *http.Request, owner string) string {
+	if viewer := agent.ReadOwner(r); viewer != "" && viewer == owner {
+		return "this browser"
+	}
+	return "another browser"
+}
+
+func (t *taskRoutes) list(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	limit, _ := strconv.Atoi(query.Get("limit"))
+	list, more, err := t.service.List(r.Context(), tasks.TaskFilter{
+		State: query.Get("state"), Problems: query.Get("problems") == "1", Before: query.Get("before"), Limit: limit,
+	})
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Could not list tasks.")
+		return
+	}
+	items := make([]taskListItem, 0, len(list))
+	for _, task := range list {
+		items = append(items, taskListItem{TaskSummary: task, CreatedBy: createdBy(r, task.OwnerID)})
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"tasks": items, "more": more})
+}
+
+func (t *taskRoutes) get(w http.ResponseWriter, r *http.Request) {
+	detail, err := t.service.Get(r.Context(), chi.URLParam(r, "id"), 100)
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: createdBy(r, detail.OwnerID)})
+}
+
+func (t *taskRoutes) runs(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	detail, err := t.service.Get(r.Context(), chi.URLParam(r, "id"), limit)
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"occurrences": detail.Occurrences})
+}
+
+func (t *taskRoutes) run(w http.ResponseWriter, r *http.Request) {
+	detail, err := t.service.Run(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, detail)
+}
+
+func (t *taskRoutes) problems(w http.ResponseWriter, r *http.Request) {
+	count, err := t.service.Problems(r.Context())
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Could not count task problems.")
+		return
+	}
+	respondJSON(w, http.StatusOK, count)
+}
+
+func (t *taskRoutes) acknowledge(w http.ResponseWriter, r *http.Request) {
+	if err := t.service.AcknowledgeProblems(r.Context()); err != nil {
+		respondError(w, http.StatusInternalServerError, "Could not acknowledge task problems.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (t *taskRoutes) lifecycle(operation func(*tasks.Service, context.Context, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		if err := operation(t.service, r.Context(), id); err != nil {
+			taskError(w, err)
+			return
+		}
+		detail, err := t.service.Get(r.Context(), id, 100)
+		if err != nil {
+			taskError(w, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: createdBy(r, detail.OwnerID)})
+	}
+}
+
+func taskError(w http.ResponseWriter, err error) {
+	var validation *tasks.ValidationError
+	switch {
+	case errors.Is(err, tasks.ErrNotFound):
+		respondError(w, http.StatusNotFound, "No task or run has that ID.")
+	case errors.Is(err, tasks.ErrTaskState):
+		respondError(w, http.StatusConflict, "The task's current state does not allow that.")
+	case errors.As(err, &validation):
+		respondError(w, http.StatusConflict, "The task still does not validate: "+validation.Error())
+	default:
+		respondError(w, http.StatusInternalServerError, "The task operation failed.")
+	}
+}
+
+func respondError(w http.ResponseWriter, status int, message string) {
+	respondJSON(w, status, map[string]string{"error": message})
+}

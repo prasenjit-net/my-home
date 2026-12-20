@@ -8,12 +8,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/prasenjit-net/my-home/internal/tasks"
 )
 
 const (
@@ -48,21 +51,25 @@ type sessionView struct {
 	Messages []chatMessage `json:"messages"`
 }
 
-func New(key, modelName, mcpConfig, appName, buildVersion string, logger *slog.Logger) *Handler {
+func New(key, modelName, mcpConfig, appName, buildVersion string, taskService *tasks.Service, logger *slog.Logger) *Handler {
 	key = strings.TrimSpace(key)
 	modelName = strings.TrimSpace(modelName)
 	if modelName == "" {
 		modelName = defaultModel
 	}
 	servers, err := parseMCPServers(mcpConfig)
+	instructions := agentInstructions
+	if taskService != nil {
+		instructions += taskInstructions
+	}
 	h := &Handler{
 		modelName: modelName, origins: http.NewCrossOriginProtection(), sessions: make(map[string]*session),
 		agent: agent{
 			model: &openAIModel{
-				key: key, model: modelName, endpoint: openAIResponses,
+				key: key, model: modelName, endpoint: responsesEndpoint(os.Getenv("OPENAI_BASE_URL")), instructions: instructions,
 				http: &http.Client{CheckRedirect: rejectRedirect},
 			},
-			native: nativeTools(appName, buildVersion), mcp: servers, logger: logger,
+			native: nativeTools(appName, buildVersion, taskService), mcp: servers, logger: logger,
 		},
 	}
 	if key == "" {
@@ -184,6 +191,7 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), turnTimeout)
 	s.cancel = cancel
 	previous := append([]conversationItem(nil), s.history...)
+	ctx = withTurn(ctx, turn{owner: s.owner, session: id, sequence: len(s.messages) / 2})
 	h.mu.Unlock()
 	defer cancel()
 
@@ -204,9 +212,17 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 	s.cancel = nil
 	s.expires = time.Now().Add(sessionTTL)
 	if err != nil {
+		status, message := turnError(err)
+		if history != nil {
+			// A change was committed before the failure: keep the exchange so
+			// the next turn knows, and name the change in the error.
+			s.history = history
+			s.messages = append(s.messages, chatMessage{Role: "user", Text: text}, reply)
+			message += " " + reply.Text
+		}
 		h.mu.Unlock()
-		h.agent.logger.Warn("agent turn failed", "error", err)
-		turnError(w, err)
+		h.agent.logger.Warn("agent turn failed", "error", err, "committed", history != nil)
+		writeError(w, status, message)
 		return
 	}
 	s.history = history
@@ -255,26 +271,40 @@ func sessionNotFound(w http.ResponseWriter) {
 	writeError(w, http.StatusNotFound, "This agent session has closed or expired.")
 }
 
-func turnError(w http.ResponseWriter, err error) {
+func turnError(err error) (int, string) {
 	var provider *openAIStatusError
 	providerError := errors.As(err, &provider)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "The agent timed out. Try a shorter request.")
+		return http.StatusGatewayTimeout, "The agent timed out. Try a shorter request."
 	case errors.Is(err, errHistoryLimit):
-		writeError(w, http.StatusConflict, "This session has reached its context limit. Start a new session.")
+		return http.StatusConflict, "This session has reached its context limit. Start a new session."
 	case errors.Is(err, errToolLimit):
-		writeError(w, http.StatusUnprocessableEntity, "The agent reached its tool-call limit for this turn.")
+		return http.StatusUnprocessableEntity, "The agent reached its tool-call limit for this turn."
 	case providerError && (provider.code == "model_not_found" || provider.status == http.StatusNotFound && provider.code == ""):
-		writeError(w, http.StatusBadGateway, "OpenAI could not access "+provider.model+". Set OPENAI_MODEL to a model available to your API project and restart my-home.")
+		return http.StatusBadGateway, "OpenAI could not access " + provider.model + ". Set OPENAI_MODEL to a model available to your API project and restart my-home."
 	case providerError && (provider.status == http.StatusUnauthorized || provider.status == http.StatusForbidden):
-		writeError(w, http.StatusBadGateway, "OpenAI denied the request. Check the API key and model access.")
+		return http.StatusBadGateway, "OpenAI denied the request. Check the API key and model access."
 	case providerError && provider.status == http.StatusTooManyRequests:
-		writeError(w, http.StatusTooManyRequests, "OpenAI is rate-limiting requests or the API project is out of quota.")
+		return http.StatusTooManyRequests, "OpenAI is rate-limiting requests or the API project is out of quota."
 	default:
-		writeError(w, http.StatusBadGateway, "The agent could not complete this turn. Check the server logs or try again.")
+		return http.StatusBadGateway, "The agent could not complete this turn. Check the server logs or try again."
 	}
 }
+
+// responsesEndpoint honors OPENAI_BASE_URL, as the OpenAI SDKs do, for a
+// compatible proxy or a local test server.
+func responsesEndpoint(base string) string {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		return openAIResponses
+	}
+	return base + "/responses"
+}
+
+// ReadOwner returns the pseudonymous agent owner ID from the request cookie,
+// so other routes can tell "this browser" from "another browser".
+func ReadOwner(r *http.Request) string { return readOwner(r) }
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})

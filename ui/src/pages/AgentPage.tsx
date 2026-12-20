@@ -59,6 +59,9 @@ export default function AgentPage() {
     onSuccess: (view) => {
       if (sessionStorage.getItem(storageKey) === view.id) cache.setQueryData(sessionKey(view.id), view)
     },
+    // A turn can fail after a task change was saved. The server keeps that
+    // exchange, so reload the transcript to show it.
+    onError: (_, variables) => void cache.invalidateQueries({ queryKey: sessionKey(variables.id) }),
   })
   const create = useMutation({
     mutationFn: agentApi.create,
@@ -104,7 +107,7 @@ export default function AgentPage() {
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-6 sm:px-8 sm:py-8">
       <SectionHeader
         title="Agent"
-        description="Chat with OpenAI and let the agent use native tools or tools from configured MCP servers."
+        description="Chat with OpenAI, create and manage home automation tasks, and use tools from configured MCP servers."
         action={
           id && !expired
             ? <button type="button" className={secondaryButton} disabled={close.isPending} onClick={() => close.mutate(id)}><Square aria-hidden="true" className="h-4 w-4" /> Close session</button>

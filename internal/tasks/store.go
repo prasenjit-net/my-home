@@ -127,3 +127,14 @@ func nullableTimestamp(value *time.Time) any {
 	}
 	return timestamp(*value)
 }
+
+func parseNullable(value sql.NullString) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	parsed, err := time.Parse(dbTime, value.String)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}

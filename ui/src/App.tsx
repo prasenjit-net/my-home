@@ -4,6 +4,8 @@ import AgentPage from './pages/AgentPage'
 import DashboardPage from './pages/DashboardPage'
 import LightEventsPage from './pages/LightEventsPage'
 import SettingsPage from './pages/SettingsPage'
+import TaskDetailPage from './pages/TaskDetailPage'
+import TasksPage from './pages/TasksPage'
 import VoicePage from './pages/VoicePage'
 
 function App() {
@@ -15,6 +17,8 @@ function App() {
         <Route path="examples" element={<Navigate to="/dashboard" replace />} />
         <Route path="light-events" element={<LightEventsPage />} />
         <Route path="agent" element={<AgentPage />} />
+        <Route path="tasks" element={<TasksPage />} />
+        <Route path="tasks/:id" element={<TaskDetailPage />} />
         <Route path="voice" element={<VoicePage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

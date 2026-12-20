@@ -116,7 +116,7 @@ func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New("openai-test-key", "test-model", string(config), "my-home", "test-build", quietLogger())
+	handler := New("openai-test-key", "test-model", string(config), "my-home", "test-build", nil, quietLogger())
 	handler.agent.model.(*openAIModel).endpoint = openAI.URL
 	router := chi.NewRouter()
 	handler.Mount(router)
@@ -157,7 +157,7 @@ func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
 }
 
 func TestCloseSessionCancelsInFlightTurn(t *testing.T) {
-	handler := New("test-key", "", "", "my-home", "test", quietLogger())
+	handler := New("test-key", "", "", "my-home", "test", nil, quietLogger())
 	started := make(chan struct{})
 	handler.agent.model = modelFunc(func(ctx context.Context, _ []conversationItem, _ []toolDefinition) (completion, error) {
 		close(started)
@@ -208,11 +208,10 @@ func TestOpenAIUnavailableModelError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "model_not_found") {
 		t.Fatalf("expected a model availability error, got %v", err)
 	}
-	w := httptest.NewRecorder()
-	turnError(w, err)
-	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "retired-model") ||
-		!strings.Contains(w.Body.String(), "OPENAI_MODEL") || strings.Contains(w.Body.String(), "provider-only detail") {
-		t.Fatalf("unexpected agent error: %d %s", w.Code, w.Body.String())
+	status, message := turnError(err)
+	if status != http.StatusBadGateway || !strings.Contains(message, "retired-model") ||
+		!strings.Contains(message, "OPENAI_MODEL") || strings.Contains(message, "provider-only detail") {
+		t.Fatalf("unexpected agent error: %d %s", status, message)
 	}
 }
 

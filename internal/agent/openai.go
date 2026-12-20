@@ -18,8 +18,8 @@ const (
 )
 
 type openAIModel struct {
-	key, model, endpoint string
-	http                 *http.Client
+	key, model, endpoint, instructions string
+	http                               *http.Client
 }
 
 func (m *openAIModel) complete(ctx context.Context, history []conversationItem, tools []toolDefinition) (completion, error) {
@@ -40,7 +40,7 @@ func (m *openAIModel) complete(ctx context.Context, history []conversationItem, 
 		Input             []any      `json:"input"`
 		Tools             []function `json:"tools"`
 	}{
-		Model: m.model, Instructions: agentInstructions, Store: false,
+		Model: m.model, Instructions: m.instructions, Store: false,
 		Include: []string{"reasoning.encrypted_content"}, MaxOutputTokens: 3000,
 		Input: make([]any, 0, len(history)), Tools: make([]function, 0, len(tools)),
 	}

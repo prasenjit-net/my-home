@@ -88,8 +88,8 @@ func (s *Store) Create(ctx context.Context, request Creation, now time.Time, gra
 
 	id := rand.Text()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO tasks (id, state, current_revision, created_at, owner_id, created_as_draft)
-		VALUES (?, 'draft', 1, ?, ?, ?)`, id, timestamp(now), request.OwnerID, request.Draft); err != nil {
+		INSERT INTO tasks (id, state, current_revision, created_at, owner_id, created_as_draft, state_changed_at)
+		VALUES (?, 'draft', 1, ?, ?, ?, ?)`, id, timestamp(now), request.OwnerID, request.Draft, timestamp(now)); err != nil {
 		return Task{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -135,8 +135,8 @@ func activate(ctx context.Context, tx *sql.Tx, id string, definition Definition,
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `
-		UPDATE tasks SET state = 'active', activated_at = ? WHERE id = ? AND state = 'draft'`,
-		timestamp(now), id)
+		UPDATE tasks SET state = 'active', activated_at = ?, state_changed_at = ? WHERE id = ? AND state = 'draft'`,
+		timestamp(now), timestamp(now), id)
 	if err != nil {
 		return err
 	}
@@ -283,8 +283,8 @@ func admit(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, s
 			result.Outcome = "gate_indeterminate"
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE occurrences SET outcome = ?, snapshot = ? WHERE id = ?`,
-		result.Outcome, evidence, occurrenceID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE occurrences SET outcome = ?, snapshot = ?, decided_at = ? WHERE id = ?`,
+		result.Outcome, evidence, timestamp(now), occurrenceID); err != nil {
 		return Admission{}, err
 	}
 	if result.RunID != "" {
@@ -293,16 +293,18 @@ func admit(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, s
 			return Admission{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE occurrences SET outcome = 'after_stop' WHERE task_id = ? AND outcome = 'planned'`, taskID); err != nil {
+			UPDATE occurrences SET outcome = 'after_stop', decided_at = ? WHERE task_id = ? AND outcome = 'planned'`,
+			timestamp(now), taskID); err != nil {
 			return Admission{}, err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE tasks SET state = 'draining', state_reason = 'once' WHERE id = ?`, taskID)
+		_, err = tx.ExecContext(ctx, `UPDATE tasks SET state = 'draining', state_reason = 'once', state_changed_at = ? WHERE id = ?`,
+			timestamp(now), taskID)
 	} else {
 		_, err = tx.ExecContext(ctx, `
-			UPDATE tasks SET state = 'completed', state_reason = ?
+			UPDATE tasks SET state = 'completed', state_reason = ?, state_changed_at = ?
 			WHERE id = ? AND NOT EXISTS (
 				SELECT 1 FROM occurrences WHERE task_id = ? AND outcome = 'planned'
-			)`, result.Outcome, taskID, taskID)
+			)`, result.Outcome, timestamp(now), taskID, taskID)
 	}
 	return result, err
 }

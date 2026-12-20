@@ -49,7 +49,7 @@ HOME_ASSISTANT_TOKEN=your_long_lived_access_token
 
 Run `make run`, open [localhost:8080/light-events](http://localhost:8080/light-events), and select **Start stream**. Select **Toggle office desk light** to control `light.office_desk_light`. With the stream running, Home Assistant’s reported state change appears in the event list. The token needs permission to control that entity. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the page and event stream on your machine.
 
-Go connects to Home Assistant’s `/api/websocket`, authenticates, and subscribes to `state_changed`. It forwards only changes for `light.*` entities. The page shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
+Go keeps one connection to Home Assistant’s `/api/websocket` for the whole server. It authenticates, subscribes to `state_changed`, loads current states into a cache, and reconnects with backoff. The page receives only changes for `light.*` entities. It shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
 
 ## Agent proof of concept
 
@@ -69,6 +69,14 @@ PRIVATE_MCP_TOKEN=your_optional_mcp_token_here
 ```
 
 The browser talks to Go. Go calls the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. OpenAI requests use `store: false` and Go replays the session context for each turn. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+
+## Tasks
+
+Describe an automation in Agent chat, such as “turn off the office desk light in 20 minutes if it’s on.” The agent finds entity IDs, previews the definition, and saves a task. The task runtime inside `my-home serve` runs it later, even after the chat closes or the server restarts. Open [localhost:8080/tasks](http://localhost:8080/tasks) to see tasks, upcoming runs, run traces, and Home Assistant connectivity. You can pause, resume, or cancel a task there. The **Tasks** entry in the navigation shows a count of failed, partial, uncertain, missed, and blocked outcomes until you acknowledge them.
+
+Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`. Anyone who can reach the server can create tasks through the Agent, so keep my-home on a trusted network. [Task system design](TASK_SYSTEM_DESIGN.md)
+
+Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a local test server instead of `https://api.openai.com/v1`.
 
 ## Build and run
 

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, Lightbulb, Menu, MessageSquare, Mic, Moon, Monitor, Settings, Sun, X } from 'lucide-react'
+import { BookOpen, LayoutDashboard, Lightbulb, ListChecks, Menu, MessageSquare, Mic, Moon, Monitor, Settings, Sun, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
 import { metaApi } from '../services/api'
+import { tasksApi } from '../services/tasks'
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -14,6 +15,7 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/light-events', label: 'Light events', icon: Lightbulb },
   { to: '/agent', label: 'Agent', icon: MessageSquare },
+  { to: '/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/voice', label: 'Voice', icon: Mic },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
@@ -53,6 +55,18 @@ export default function Layout() {
     queryFn: metaApi.get,
     staleTime: Infinity,
   })
+
+  const { data: problems } = useQuery({
+    queryKey: ['tasks', 'problems'],
+    queryFn: tasksApi.problems,
+    refetchInterval: 30000,
+    retry: false,
+  })
+  const badge = (to: string) => to === '/tasks' && problems && problems.total > 0 && (
+    <span className="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white" aria-label={`${problems.total} unacknowledged task problems`}>
+      {problems.total}
+    </span>
+  )
 
   useEffect(() => {
     applyTheme(themeMode)
@@ -108,6 +122,7 @@ export default function Layout() {
                 >
                   <item.icon className="mr-3 h-5 w-5" />
                   {item.label}
+                  {badge(item.to)}
                 </NavLink>
               </li>
             ))}
@@ -238,6 +253,7 @@ export default function Layout() {
                   >
                     <item.icon className="mr-3 h-5 w-5" />
                     {item.label}
+                    {badge(item.to)}
                   </NavLink>
                 </li>
               ))}

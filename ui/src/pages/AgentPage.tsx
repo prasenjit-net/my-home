@@ -1,43 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Bot, CircleCheck, CircleX, LoaderCircle, Plus, Square } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowUp, Bot, LoaderCircle, Mic, Plus, Square } from 'lucide-react'
+import ChatMessage from '../components/ChatMessage'
 import SectionHeader from '../components/SectionHeader'
-import { agentApi, type AgentMessage } from '../services/agent'
+import { agentApi, agentSessionQueryKey, agentSessionStorageKey as storageKey } from '../services/agent'
 
-const storageKey = 'my-home-agent-session'
-const sessionKey = (id: string | null) => ['agent', 'session', id] as const
+const sessionKey = agentSessionQueryKey
 
 const primaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
 const secondaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
-
-function ChatMessage({ message }: { message: AgentMessage }) {
-  const isUser = message.role === 'user'
-  return (
-    <li className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <article className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[85%] ${isUser ? 'bg-primary-700 text-white' : 'bg-gray-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'}`}>
-        <h3 className="text-xs font-semibold">{isUser ? 'You' : 'Agent'}</h3>
-        <p className="mt-1 whitespace-pre-wrap break-words">{message.text}</p>
-        {message.tools && message.tools.length > 0 && (
-          <details className="mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
-            <summary className="cursor-pointer text-xs font-semibold">Tools used ({message.tools.length})</summary>
-            <ul className="mt-2 space-y-1.5 text-xs">
-              {message.tools.map((call, index) => (
-                <li key={index} className="flex flex-wrap items-center gap-2">
-                  {call.ok ? <CircleCheck aria-label="Succeeded" className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" /> : <CircleX aria-label="Failed" className="h-3.5 w-3.5 text-red-700 dark:text-red-300" />}
-                  <code className="break-all">{call.name}</code>
-                  <span className="text-slate-600 dark:text-slate-300">{call.source}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        {message.notices?.map((notice) => (
-          <p key={notice} className="mt-2 text-xs text-amber-800 dark:text-amber-300">{notice}</p>
-        ))}
-      </article>
-    </li>
-  )
-}
 
 export default function AgentPage() {
   const cache = useQueryClient()
@@ -109,9 +81,12 @@ export default function AgentPage() {
         title="Agent"
         description="Chat with OpenAI, create and manage home automation tasks, and use tools from configured MCP servers."
         action={
-          id && !expired
-            ? <button type="button" className={secondaryButton} disabled={close.isPending} onClick={() => close.mutate(id)}><Square aria-hidden="true" className="h-4 w-4" /> Close session</button>
-            : <button type="button" className={primaryButton} disabled={!setup.data?.configured || create.isPending} onClick={() => create.mutate()}><Plus aria-hidden="true" className="h-4 w-4" /> New session</button>
+          <div className="flex flex-wrap gap-2">
+            {setup.data?.configured && <Link to="/voice" className={secondaryButton}><Mic aria-hidden="true" className="h-4 w-4" /> Talk</Link>}
+            {id && !expired
+              ? <button type="button" className={secondaryButton} disabled={close.isPending} onClick={() => close.mutate(id)}><Square aria-hidden="true" className="h-4 w-4" /> Close session</button>
+              : <button type="button" className={primaryButton} disabled={!setup.data?.configured || create.isPending} onClick={() => create.mutate()}><Plus aria-hidden="true" className="h-4 w-4" /> New session</button>}
+          </div>
         }
       />
 

@@ -1,6 +1,6 @@
 # my-home
 
-my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. The Voice page tests speech-to-text and text-to-speech before adding a conversational assistant or home automation.
+my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. The Voice page is a hands-free conversation with the Agent.
 
 ## Local development
 
@@ -22,19 +22,19 @@ Open the dashboard at [localhost:8080](http://localhost:8080). The Go server pro
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
 
-## Voice proof of concept
+## Voice conversation
 
-Add a Gemini API key to the server's `.env` file.
+Voice needs a Gemini API key for speech and the Agent's OpenAI key (see the Agent section below) in the server's `.env` file.
 
 ```dotenv
 GEMINI_API_KEY=your_api_key_here
 ```
 
-Start or restart the server, open [localhost:8080/voice](http://localhost:8080/voice), and allow microphone access. Select **Start recording**, speak, then select **Stop recording**. The page shows the transcript and plays the same words back.
+Start or restart the server, open [localhost:8080/voice](http://localhost:8080/voice), select **Start conversation**, and allow microphone access. Speak naturally. When you pause for about a second, the page sends what you said to the Agent, which answers in a sentence or two and reads the answer aloud, then listens again. Select **Interrupt** to stop an answer, or **End conversation** to stop listening. The conversation uses this tab's Agent session, so it also appears on the Agent page, with spoken messages marked by a microphone.
 
-The browser streams microphone audio to Go over a WebSocket. Go sends it to Gemini Transcribe Live 1, passes the finalized transcript to Gemini 3.8 Flash-Lite TTS, and returns a WAV reply. Both Gemini calls run entirely on the server. Each turn is limited to 20 seconds of microphone audio. This app does not save recordings or transcripts.
+The browser detects speech and pauses, and streams each utterance to Go over one WebSocket for the whole conversation. Go sends the audio to Gemini Transcribe Live 1, passes the transcript to the Agent with an instruction to answer briefly for speech, and reads the answer with Gemini 3.8 Flash-Lite TTS. Each utterance is limited to 30 seconds, and listening stops after 3 minutes of quiet or 30 minutes in all. This app does not save recordings. Transcripts live only in the Agent session, in memory.
 
-Microphone access requires localhost or HTTPS. For local testing with a Gemini API key, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
+Microphone access requires localhost or HTTPS. Use headphones in a noisy room, or the answer's echo can be heard as speech. For local testing, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
 
 ## Home Assistant light events proof of concept
 

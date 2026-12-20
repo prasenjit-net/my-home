@@ -19,7 +19,7 @@ const (
 	liveEndpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 	ttsEndpoint  = "https://generativelanguage.googleapis.com/v1beta/interactions"
 	pcmMIME      = "audio/pcm;rate=16000"
-	maxPCMBytes  = maxRecordingSeconds * 16000 * 2
+	maxPCMBytes  = maxUtteranceSeconds * 16000 * 2
 )
 
 var (
@@ -93,35 +93,6 @@ func sendLiveInput(ctx context.Context, live *websocket.Conn, input liveInput) e
 		return fmt.Errorf("send audio or turn marker to Gemini Live: %w", err)
 	}
 	return nil
-}
-
-func streamAudio(ctx context.Context, browser, live *websocket.Conn) error {
-	var received int
-	for {
-		kind, frame, err := browser.Read(ctx)
-		if err != nil {
-			return err
-		}
-		if kind == websocket.MessageText {
-			if string(frame) != "stop" {
-				return errors.New("invalid voice control message")
-			}
-			if received == 0 {
-				return errNoSpeech
-			}
-			return sendLiveInput(ctx, live, liveInput{ActivityEnd: &struct{}{}})
-		}
-		if len(frame) == 0 || len(frame)%2 != 0 {
-			return errors.New("invalid 16-bit PCM frame")
-		}
-		received += len(frame)
-		if received > maxPCMBytes {
-			return errAudioLimit
-		}
-		if err := sendLiveInput(ctx, live, liveInput{Audio: &liveAudio{MIMEType: pcmMIME, Data: frame}}); err != nil {
-			return err
-		}
-	}
 }
 
 func relayTranscript(ctx context.Context, live, browser *websocket.Conn) (string, error) {

@@ -85,6 +85,7 @@ export interface RunDetail {
   outcome?: string
   claimed_at?: string
   completed_at?: string
+  resume_at?: string
   admission_snapshot?: Snapshot
   snapshot?: Snapshot
   gate_result?: string
@@ -109,6 +110,7 @@ export interface PlannedCall {
   data?: Record<string, unknown>
   already_in_state?: Record<string, boolean>
   verifiable: boolean
+  times?: number
 }
 
 export interface DryRunResult {
@@ -177,7 +179,7 @@ export function outcomeTone(value?: string) {
   if (!value) return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
   if (problemOutcomes.has(value)) return 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
   if (['succeeded', 'completed', 'active', 'admitted'].includes(value)) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-  if (['queued', 'running', 'draining', 'paused', 'draft', 'planned'].includes(value)) return 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+  if (['queued', 'running', 'waiting', 'draining', 'paused', 'draft', 'planned'].includes(value)) return 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
   return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
 }
 
@@ -190,6 +192,10 @@ export const outcomeLabels: Record<string, string> = {
   triggers_exhausted: 'triggers exhausted',
   max_runs: 'run limit reached',
   would_dispatch: 'would call',
+  would_wait: 'would wait',
+  satisfied: 'condition met',
+  timeout: 'timed out',
+  elapsed: 'elapsed',
   gate_recheck_false: 'skipped (gate recheck)',
   gate_recheck_indeterminate: 'skipped (gate unknown)',
 }

@@ -127,3 +127,64 @@ func anyStrings(value any) []string {
 	}
 	return out
 }
+
+const doorTask = `{"schema_version":1,"name":"Desk light around the door",
+"triggers":[{"id":"now","type":"immediate"}],
+"inputs":[{"id":"door","type":"ha_state","entity_id":"binary_sensor.office_door","value_type":"string"}],
+"actions":[
+	{"id":"off","type":"ha_service","service":"light.turn_off","targets":["light.office_desk_light"]},
+	{"id":"pause","type":"delay","duration":"10m"},
+	{"id":"closed","type":"wait_for","condition":{"op":"eq","input":"door","value":"closed"},"timeout":"1h"},
+	{"id":"on","type":"ha_service","service":"light.turn_on","targets":["light.office_desk_light"]}]}`
+
+// TestWaitsSurviveRestartAndWakeOnHomeAssistantEvents runs a delay across an
+// app restart, then a wait_for that the shared client's state_changed feed
+// wakes. Each action reaches Home Assistant exactly once.
+func TestWaitsSurviveRestartAndWakeOnHomeAssistantEvents(t *testing.T) {
+	h := newHarness(t, &scriptedModel{t: t})
+	h.fake.SetState("binary_sensor.office_door", "open", nil)
+	h.eventually("door in the cache", func() bool { _, ok := h.app.home.State("binary_sensor.office_door"); return ok })
+	created, err := h.app.tasks.Create(t.Context(), tasks.CreateRequest{Definition: []byte(doorTask), OwnerID: "o", SessionID: "s", OperationKey: "door"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() tasks.RunDetail {
+		views, err := h.app.store.Occurrences(t.Context(), created.Task.ID, 10)
+		if err != nil || len(views) != 1 || views[0].RunID == "" {
+			t.Fatalf("occurrences = %+v, %v", views, err)
+		}
+		detail, err := h.app.store.RunDetail(t.Context(), views[0].RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return detail
+	}
+	h.eventually("first action, then the delay", func() bool { return run().State == "waiting" && len(h.fake.Calls()) == 1 })
+
+	h.stop()
+	h.clock.Advance(10*time.Minute + time.Second)
+	h.start()
+	h.eventually("the wait for the door", func() bool {
+		detail := run()
+		return detail.State == "waiting" && len(detail.Trace) > 0 && detail.Trace[len(detail.Trace)-1].StepID == "closed"
+	})
+	// The clock stands still, so only the state_changed event can wake the
+	// run. The event loop learns of the wait asynchronously; repeat the
+	// change until it is seen.
+	deadline := time.Now().Add(10 * time.Second)
+	for run().State == "waiting" {
+		if time.Now().After(deadline) {
+			t.Fatal("the door event did not wake the run")
+		}
+		h.fake.SetState("binary_sensor.office_door", "closed", nil)
+		time.Sleep(100 * time.Millisecond)
+		if run().State == "waiting" {
+			h.fake.SetState("binary_sensor.office_door", "open", nil)
+		}
+	}
+	h.eventually("run success", func() bool { return run().State == "succeeded" })
+	calls := h.fake.Calls()
+	if len(calls) != 2 || calls[0].Service != "turn_off" || calls[1].Service != "turn_on" {
+		t.Fatalf("Home Assistant calls = %+v", calls)
+	}
+}

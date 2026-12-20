@@ -164,6 +164,7 @@ func (s *Service) checkTriggers(definition Definition, now time.Time, draft bool
 				walk(fmt.Sprintf("%s.choices[%d].sequence", field, k), choice.Sequence)
 			}
 			walk(field+".default", step.Default)
+			walk(field+".sequence", step.Sequence)
 		}
 	}
 	walk("actions", definition.Actions)
@@ -197,6 +198,9 @@ func (s *Service) checkTriggers(definition Definition, now time.Time, draft bool
 		if trigger.Type == "ha_state_changed" && trigger.Cooldown == "" && len(trigger.From) == 0 && len(trigger.To) == 0 {
 			warnings = append(warnings, fmt.Sprintf("Trigger %s fires on every state change of %s. Add from, to, or a cooldown if only some transitions should count.", trigger.ID, trigger.EntityID))
 		}
+	}
+	if waits(definition.Actions) && !definition.Finite() && definition.Execution.Overlap != "queued" {
+		warnings = append(warnings, "A run that is waiting still counts as in progress, so with single overlap its triggers are suppressed until it finishes. Use queued execution if each trigger should get its own run.")
 	}
 	if definition.Condition != nil {
 		warnings = append(warnings, "The top-level condition is a task gate: an occurrence where it is false or indeterminate is suppressed, does not count as a run, and with a once policy the task waits for its next trigger or completes if none remain. Use a step condition instead if every trigger should count.")
@@ -617,12 +621,16 @@ func (s *Service) Capabilities() Capabilities {
 			`ha_service climate: {"id","type":"ha_service","service":"climate.set_temperature","targets":[climate IDs],"parameters":{"temperature":21} or {"target_temp_low","target_temp_high"}, "hvac_mode"?,"units"?:{"temperature":"°C|°F"}}`,
 			`if: {"id","type":"if","condition","then":[steps],"else"?:[steps]}`,
 			`choose: {"id","type":"choose","choices":[{"condition","sequence":[steps]}],"default"?:[steps]} runs the first matching choice`,
+			`delay: {"id","type":"delay","duration":"10m"} waits 1s to 24h; the wait survives restarts`,
+			`wait_for: {"id","type":"wait_for","condition","timeout":"30m","on_timeout"?:"stop|continue|fail"} waits until the condition is true on current state; stop (default) ends the run as succeeded, fail ends it as failed. Later conditions read the state that satisfied it`,
+			`refresh: {"id","type":"refresh"} rereads every input, for conditions after a delay`,
+			`repeat: {"id","type":"repeat","count":1-20,"sequence":[steps],"until"?:condition} runs the sequence count times, stopping early once until is true after an iteration`,
 		},
 		AllowedActions: s.opts.Allow.Actions, AllowedEntities: s.opts.Allow.Entities,
 		Stop:      `"stop": {"once":true} | {"never":true} | {"max_runs":N, "after_duration":"240h", "until":RFC3339 exclusive cutoff} (combine a limit and a cutoff); required for interval, calendar, and event triggers, and derived as once when every trigger is immediate or timed_once`,
 		Execution: `{"overlap":"single"} (default: suppress while work is outstanding) or {"overlap":"queued","max_queued":1-50}`,
 		LateGrace: s.opts.LateGrace.String(),
-		Limits:    "16 triggers, 32 inputs, 64 steps, nesting depth 12, 64 KiB",
+		Limits:    "16 triggers, 32 inputs, 64 steps (256 once repeats are expanded), nesting depth 12, 64 KiB",
 	}
 }
 
@@ -706,7 +714,38 @@ func describeSteps(steps []Step) string {
 				text += ", otherwise " + describeSteps(step.Default)
 			}
 			parts = append(parts, text)
+		case "delay":
+			parts = append(parts, "wait "+step.Duration)
+		case "wait_for":
+			timeout := step.OnTimeout
+			if timeout == "" {
+				timeout = defaultTimeout
+			}
+			parts = append(parts, fmt.Sprintf("wait until %s (up to %s, then %s)", describeCondition(*step.Condition), step.Timeout, timeout))
+		case "refresh":
+			parts = append(parts, "reread inputs")
+		case "repeat":
+			text := fmt.Sprintf("%d times: %s", step.Count, describeSteps(step.Sequence))
+			if step.Until != nil {
+				text += " (stopping once " + describeCondition(*step.Until) + ")"
+			}
+			parts = append(parts, text)
 		}
 	}
 	return strings.Join(parts, ", then ")
+}
+
+// waits reports whether a sequence contains a delay or wait_for step.
+func waits(steps []Step) bool {
+	for _, step := range steps {
+		if step.Type == "delay" || step.Type == "wait_for" {
+			return true
+		}
+		for _, nested := range step.children() {
+			if waits(nested) {
+				return true
+			}
+		}
+	}
+	return false
 }

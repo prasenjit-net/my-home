@@ -440,9 +440,9 @@ func inCooldown(ctx context.Context, tx *sql.Tx, taskID string, trigger Trigger,
 func overlapBlocked(ctx context.Context, tx *sql.Tx, taskID string, execution Execution) (bool, error) {
 	var queued, active int
 	err := tx.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(r.state = 'queued'), 0), COALESCE(SUM(r.state IN ('running', 'interrupted')), 0)
+		SELECT COALESCE(SUM(r.state = 'queued'), 0), COALESCE(SUM(r.state IN ('running', 'waiting', 'interrupted')), 0)
 		FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
-		WHERE o.task_id = ? AND r.state IN ('queued', 'running', 'interrupted')`, taskID).Scan(&queued, &active)
+		WHERE o.task_id = ? AND r.state IN ('queued', 'running', 'waiting', 'interrupted')`, taskID).Scan(&queued, &active)
 	if err != nil {
 		return false, err
 	}
@@ -497,7 +497,7 @@ func settleTask(ctx context.Context, tx *sql.Tx, taskID string, definition Defin
 			(SELECT COUNT(*) FROM occurrences WHERE task_id = t.id AND outcome = 'admitted'),
 			(SELECT COUNT(*) FROM occurrences WHERE task_id = t.id AND outcome = 'planned'),
 			(SELECT COUNT(*) FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
-				WHERE o.task_id = t.id AND r.state IN ('queued', 'running', 'interrupted'))
+				WHERE o.task_id = t.id AND r.state IN ('queued', 'running', 'waiting', 'interrupted'))
 		FROM tasks t WHERE t.id = ?`, taskID).Scan(&state, &activated, &admitted, &planned, &outstanding)
 	if err != nil || state != "active" {
 		return err

@@ -88,3 +88,18 @@ func (e *providerError) turnError() (int, string) {
 		return http.StatusBadGateway, "The agent could not complete this turn. Check the server logs or try again."
 	}
 }
+
+// ProviderInfo describes a model provider for setup.
+type ProviderInfo struct {
+	Name, Label, KeyEnv, DefaultModel string
+}
+
+// Providers lists the model providers agent.provider accepts, by name.
+func Providers() []ProviderInfo {
+	list := make([]ProviderInfo, 0, len(providers))
+	for name, p := range providers {
+		list = append(list, ProviderInfo{Name: name, Label: p.label, KeyEnv: p.keyEnv, DefaultModel: p.defaultModel})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return list
+}

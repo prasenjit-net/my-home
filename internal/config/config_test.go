@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"reflect"
 	"testing"
 	"time"
 
@@ -36,5 +38,28 @@ func TestLoadFromViper(t *testing.T) {
 	cfg, err = Load(v)
 	if err != nil || cfg.Agent.Provider != "anthropic" || cfg.Agent.Model != "claude-test" {
 		t.Fatalf("agent override = %#v, %v", cfg.Agent, err)
+	}
+}
+
+func TestRenderReadsBack(t *testing.T) {
+	cfg := Default()
+	cfg.App.Description = "Home: lights, heat & more"
+	cfg.Server.ReadTimeout = 90 * time.Second
+	cfg.Tasks.LateGrace = 2 * time.Hour
+	cfg.Tasks.AllowedEntities = []string{"light.*", "switch.a,b", "*"}
+	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
+	rendered, err := Render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := viper.New()
+	SetDefaults(v)
+	v.SetConfigType("yaml")
+	if err := v.ReadConfig(bytes.NewReader(rendered)); err != nil {
+		t.Fatalf("%v\n%s", err, rendered)
+	}
+	got, err := Load(v)
+	if err != nil || !reflect.DeepEqual(got, cfg) {
+		t.Fatalf("read back %#v, %v\n%s", got, err, rendered)
 	}
 }

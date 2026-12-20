@@ -441,7 +441,9 @@ func TestShutdownAbandonsWorkToRecovery(t *testing.T) {
 				t.Fatalf("calls = %v, want %d", home.calls, test.wantCalls)
 			}
 			trace := runTrace(t, store, runID)
-			if test.applied && (trace[0].Kind != "resume" || trace[1].Detail != "verified from device state after restart") {
+			// The journal keeps the original trigger and gate entries; the
+			// resume marker sits where the replay ended.
+			if test.applied && (trace[0].Kind != "trigger" || trace[2].Kind != "resume" || trace[3].Detail != "verified from device state after restart") {
 				t.Fatalf("resumed trace = %+v", trace)
 			}
 			if !test.applied && trace[0].Kind != "reconcile" {

@@ -88,6 +88,7 @@ function DryRun({ id, triggers }: { id: string; triggers: string[] }) {
                   <li key={call.step_id}>
                     <code>{call.step_id}</code> · {call.service} on {call.targets.map((target) => `${target}${call.already_in_state?.[target] ? ' (already there)' : ''}`).join(', ')}
                     {call.data && <> · {JSON.stringify(call.data)}</>}
+                    {call.times && call.times > 1 && <> · up to {call.times} times</>}
                   </li>
                 ))}
               </ul>
@@ -132,7 +133,7 @@ function Revisions({ id, current }: { id: string; current: number }) {
 }
 
 function RunTrace({ id }: { id: string }) {
-  const run = useQuery({ queryKey: ['runs', id], queryFn: () => tasksApi.run(id), refetchInterval: (query) => ['queued', 'running'].includes(query.state.data?.state ?? '') ? 2000 : false })
+  const run = useQuery({ queryKey: ['runs', id], queryFn: () => tasksApi.run(id), refetchInterval: (query) => ['queued', 'running', 'waiting'].includes(query.state.data?.state ?? '') ? 2000 : false })
   if (run.isPending) return <p className="text-xs text-gray-500">Loading trace…</p>
   if (run.isError) return <p role="alert" className="text-xs text-red-700 dark:text-red-300">{run.error.message}</p>
   const detail = run.data
@@ -145,6 +146,9 @@ function RunTrace({ id }: { id: string }) {
         <div><dt className="text-gray-500 dark:text-slate-400">Finished</dt><dd>{formatTime(detail.completed_at)}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Outcome</dt><dd className="break-words">{detail.outcome ?? '—'}</dd></div>
       </dl>
+      {detail.state === 'waiting' && (
+        <p className="text-xs text-amber-800 dark:text-amber-200">Waiting; continues by {formatTime(detail.resume_at)} or sooner when a watched entity changes. The wait survives restarts.</p>
+      )}
       <SnapshotTable title="Inputs at admission" snapshot={detail.admission_snapshot} />
       <SnapshotTable title="Inputs at run start" snapshot={detail.snapshot} />
       <TraceList trace={detail.trace} />

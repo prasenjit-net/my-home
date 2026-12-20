@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -19,6 +20,8 @@ type Run struct {
 	TriggerID    string     `json:"trigger_id"`
 	Snapshot     Snapshot   `json:"-"`
 	Gate         Truth      `json:"-"`
+	// Resumed is set when a claim continues a run that was waiting.
+	Resumed bool `json:"-"`
 }
 
 // TraceEntry records one decision or action inside a run.
@@ -78,17 +81,29 @@ func (s *Store) Claim(ctx context.Context, bootID string, now time.Time) (Run, e
 	if err := expireQueued(ctx, tx, now); err != nil {
 		return Run{}, err
 	}
-	// A task runs one run at a time; queued runs start in admission order.
+	// A waiting run whose deadline or wake-up has arrived continues first. A
+	// paused, blocked, or cancelled task holds its waiting run. A run started
+	// before a cutoff completed the task may finish, as a running run would.
 	var id string
+	resumed := true
 	err = tx.QueryRowContext(ctx, `
 		SELECT r.id FROM runs r JOIN occurrences o ON o.id = r.occurrence_id
 		JOIN tasks t ON t.id = o.task_id
-		WHERE r.state = 'queued' AND t.state IN ('active', 'draining')
-		AND NOT EXISTS (
-			SELECT 1 FROM occurrences o2 JOIN runs r2 ON r2.occurrence_id = o2.id
-			WHERE o2.task_id = t.id AND r2.state IN ('running', 'interrupted')
-		)
-		ORDER BY o.decided_at, o.id LIMIT 1`).Scan(&id)
+		WHERE r.state = 'waiting' AND r.resume_at <= ? AND t.state IN ('active', 'draining', 'completed')
+		ORDER BY r.resume_at, r.id LIMIT 1`, timestamp(now)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		// A task runs one run at a time; queued runs start in admission order.
+		resumed = false
+		err = tx.QueryRowContext(ctx, `
+			SELECT r.id FROM runs r JOIN occurrences o ON o.id = r.occurrence_id
+			JOIN tasks t ON t.id = o.task_id
+			WHERE r.state = 'queued' AND t.state IN ('active', 'draining')
+			AND NOT EXISTS (
+				SELECT 1 FROM occurrences o2 JOIN runs r2 ON r2.occurrence_id = o2.id
+				WHERE o2.task_id = t.id AND r2.state IN ('running', 'waiting', 'interrupted')
+			)
+			ORDER BY o.decided_at, o.id LIMIT 1`).Scan(&id)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := tx.Commit(); err != nil {
 			return Run{}, err
@@ -99,14 +114,16 @@ func (s *Store) Claim(ctx context.Context, bootID string, now time.Time) (Run, e
 		return Run{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE runs SET state = 'running', claimed_by = ?, claimed_at = ? WHERE id = ?`,
-		bootID, timestamp(now), id); err != nil {
+		UPDATE runs SET state = 'running', claimed_by = ?, claimed_at = COALESCE(CASE WHEN ? THEN claimed_at END, ?),
+			resume_at = NULL, wait_entities = NULL WHERE id = ?`,
+		bootID, resumed, timestamp(now), id); err != nil {
 		return Run{}, err
 	}
 	run, err := getRun(ctx, tx, id)
 	if err != nil {
 		return Run{}, err
 	}
+	run.Resumed = resumed
 	return run, tx.Commit()
 }
 
@@ -125,16 +142,24 @@ func (s *Store) Recover(ctx context.Context, bootID string, now time.Time) ([]st
 		UPDATE runs SET state = 'interrupted' WHERE state = 'running' AND claimed_by <> ?`, bootID); err != nil {
 		return nil, err
 	}
+	// A run with no attempt and no recorded progress has done nothing yet, so
+	// it can start over. One with progress, such as a wait already under way,
+	// resumes from its journal so the wait keeps its deadline.
+	const fresh = `NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
+		AND NOT EXISTS (SELECT 1 FROM run_progress WHERE run_id = runs.id AND step_key <> '$start')`
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'cancelled', completed_at = ?
-		WHERE state = 'interrupted' AND NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)
+		WHERE state = 'interrupted' AND `+fresh+`
 		AND occurrence_id IN (SELECT o.id FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.state = 'cancelled')`,
 		timestamp(now)); err != nil {
 		return nil, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM run_progress WHERE run_id IN (SELECT id FROM runs WHERE state = 'interrupted' AND `+fresh+`)`); err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'queued', claimed_by = NULL, claimed_at = NULL
-		WHERE state = 'interrupted' AND NOT EXISTS (SELECT 1 FROM step_attempts WHERE run_id = runs.id)`); err != nil {
+		WHERE state = 'interrupted' AND `+fresh); err != nil {
 		return nil, err
 	}
 	if err := expireQueued(ctx, tx, now); err != nil {
@@ -178,7 +203,7 @@ func finishDraining(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE tasks SET state = 'completed', state_changed_at = ? WHERE state = 'draining' AND NOT EXISTS (
 			SELECT 1 FROM occurrences o JOIN runs r ON r.occurrence_id = o.id
-			WHERE o.task_id = tasks.id AND r.state IN ('queued', 'running', 'interrupted')
+			WHERE o.task_id = tasks.id AND r.state IN ('queued', 'running', 'waiting', 'interrupted')
 		)`, timestamp(now))
 	return err
 }
@@ -205,6 +230,12 @@ func (s *Store) Cancel(ctx context.Context, id string, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'cancelled', completed_at = ?
 		WHERE state = 'queued' AND occurrence_id IN (SELECT id FROM occurrences WHERE task_id = ?)`, timestamp(now), id); err != nil {
+		return err
+	}
+	// A waiting run holds no worker, so it ends now rather than at its next step.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE runs SET state = 'cancelled', outcome = 'cancelled while waiting', completed_at = ?, resume_at = NULL
+		WHERE state = 'waiting' AND occurrence_id IN (SELECT id FROM occurrences WHERE task_id = ?)`, timestamp(now), id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -249,7 +280,7 @@ func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapsh
 }
 
 func (s *Store) StartStep(ctx context.Context, runID string, step StepAttempt, now time.Time) error {
-	if step.Number < 1 || !identifier.MatchString(step.StepID) || !json.Valid(step.Request) {
+	if step.Number < 1 || !stepKey.MatchString(step.StepID) || !json.Valid(step.Request) {
 		return errors.New("step attempt requires a step ID, positive attempt number, and JSON request")
 	}
 	result, err := s.writer.ExecContext(ctx, `
@@ -351,4 +382,115 @@ func (s *Store) Block(ctx context.Context, taskID, reason string, now time.Time)
 		return err
 	}
 	return requireChanged(result)
+}
+
+// stepKey is a step ID, with the repeat iterations it runs in.
+var stepKey = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}(#[0-9]+(\.[0-9]+)*)?$`)
+
+// ProgressEntry is one journaled decision of a run: the branch it took, a
+// step's result, a wait's start or end, or a refreshed snapshot, with the
+// trace entries it produced. A resumed run replays its journal instead of
+// deciding again.
+type ProgressEntry struct {
+	Kind     string       `json:"kind"`
+	Value    string       `json:"value,omitempty"`
+	Error    string       `json:"error,omitempty"`
+	Until    *time.Time   `json:"until,omitempty"`
+	Snapshot Snapshot     `json:"snapshot,omitempty"`
+	Trace    []TraceEntry `json:"trace,omitempty"`
+}
+
+// Progress journals an entry for a running run.
+func (s *Store) Progress(ctx context.Context, runID, key string, entry ProgressEntry, now time.Time) error {
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	result, err := s.writer.ExecContext(ctx, `
+		INSERT INTO run_progress (run_id, step_key, entry, recorded_at)
+		SELECT id, ?, ?, ? FROM runs WHERE id = ? AND state = 'running'`, key, string(data), timestamp(now), runID)
+	if err != nil {
+		return err
+	}
+	return requireChanged(result)
+}
+
+// Journal returns a run's progress entries by step key.
+func (s *Store) Journal(ctx context.Context, runID string) (map[string]ProgressEntry, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT step_key, entry FROM run_progress WHERE run_id = ?`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	journal := map[string]ProgressEntry{}
+	for rows.Next() {
+		var key, data string
+		if err := rows.Scan(&key, &data); err != nil {
+			return nil, err
+		}
+		var entry ProgressEntry
+		if err := json.Unmarshal([]byte(data), &entry); err != nil {
+			return nil, err
+		}
+		journal[key] = entry
+	}
+	return journal, rows.Err()
+}
+
+// Wait checkpoints a running run and releases it until resumeAt, or until a
+// change to one of entities wakes it. The trace so far is saved for display.
+func (s *Store) Wait(ctx context.Context, runID string, resumeAt time.Time, entities []string, trace []TraceEntry) error {
+	steps, err := json.Marshal(trace)
+	if err != nil {
+		return err
+	}
+	if entities == nil {
+		entities = []string{}
+	}
+	watch, err := json.Marshal(entities)
+	if err != nil {
+		return err
+	}
+	result, err := s.writer.ExecContext(ctx, `
+		UPDATE runs SET state = 'waiting', resume_at = ?, wait_entities = ?, trace = ?, claimed_by = NULL
+		WHERE id = ? AND state = 'running' AND occurrence_id IN (
+			SELECT o.id FROM occurrences o JOIN tasks t ON t.id = o.task_id WHERE t.state <> 'cancelled')`,
+		timestamp(resumeAt), string(watch), string(steps), runID)
+	if err != nil {
+		return err
+	}
+	return requireChanged(result)
+}
+
+// WakeWaiting makes runs waiting on entityID claimable now, and reports
+// whether any were.
+func (s *Store) WakeWaiting(ctx context.Context, entityID string, now time.Time) (bool, error) {
+	result, err := s.writer.ExecContext(ctx, `
+		UPDATE runs SET resume_at = ? WHERE state = 'waiting' AND resume_at > ?
+		AND EXISTS (SELECT 1 FROM json_each(runs.wait_entities) WHERE value = ?)`,
+		timestamp(now), timestamp(now), entityID)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	return changed > 0, err
+}
+
+// WaitingEntities lists the entities that waiting runs watch.
+func (s *Store) WaitingEntities(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT DISTINCT j.value FROM runs r, json_each(r.wait_entities) j WHERE r.state = 'waiting'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entities := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		entities[id] = true
+	}
+	return entities, rows.Err()
 }

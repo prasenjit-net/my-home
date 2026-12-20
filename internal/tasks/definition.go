@@ -145,11 +145,28 @@ type Step struct {
 	Else            []Step            `json:"else,omitempty"`
 	Choices         []Choice          `json:"choices,omitempty"`
 	Default         []Step            `json:"default,omitempty"`
+
+	// Duration is a delay step's wait.
+	Duration string `json:"duration,omitempty"`
+	// Timeout and OnTimeout bound a wait_for step.
+	Timeout   string `json:"timeout,omitempty"`
+	OnTimeout string `json:"on_timeout,omitempty"`
+	// Count, Sequence, and Until define a bounded repeat.
+	Count    int        `json:"count,omitempty"`
+	Sequence []Step     `json:"sequence,omitempty"`
+	Until    *Condition `json:"until,omitempty"`
 }
+
+const (
+	maxWait        = 24 * time.Hour
+	maxRepeat      = 20
+	maxExpanded    = 256
+	defaultTimeout = "stop"
+)
 
 // children returns every nested sequence of a step.
 func (s Step) children() [][]Step {
-	nested := [][]Step{s.Then, s.Else, s.Default}
+	nested := [][]Step{s.Then, s.Else, s.Default, s.Sequence}
 	for _, choice := range s.Choices {
 		nested = append(nested, choice.Sequence)
 	}
@@ -298,7 +315,13 @@ func (d Definition) Validate() error {
 	if len(d.Actions) == 0 {
 		return invalid("actions", "requires at least one step")
 	}
-	return validateSteps(d.Actions, "actions", scope, make(map[string]bool), 0)
+	if err := validateSteps(d.Actions, "actions", scope, make(map[string]bool), 0); err != nil {
+		return err
+	}
+	if expanded(d.Actions) > maxExpanded {
+		return invalid("actions", fmt.Sprintf("would run more than %d steps once repeats are expanded", maxExpanded))
+	}
+	return nil
 }
 
 func (d Definition) validateStop() error {
@@ -454,7 +477,54 @@ func validateSteps(steps []Step, path string, scope conditionScope, seen map[str
 		}
 		branching := len(step.Then) != 0 || len(step.Else) != 0 || len(step.Choices) != 0 || len(step.Default) != 0
 		service := step.Service != "" || len(step.Targets) != 0 || step.Parameters != nil || step.Units != nil
+		timing := step.Duration != "" || step.Timeout != "" || step.OnTimeout != "" || step.Count != 0 || len(step.Sequence) != 0 || step.Until != nil
+		if timing && step.Type != "delay" && step.Type != "wait_for" && step.Type != "repeat" {
+			return invalid(field, step.Type+" does not accept duration, timeout, on_timeout, count, sequence, or until")
+		}
+		control := branching || service || step.ContinueOnError
 		switch step.Type {
+		case "delay":
+			if control || step.Condition != nil || step.Timeout != "" || step.OnTimeout != "" || step.Count != 0 || len(step.Sequence) != 0 || step.Until != nil {
+				return invalid(field, "delay accepts only duration")
+			}
+			if err := validateWait(step.Duration, field+".duration"); err != nil {
+				return err
+			}
+		case "wait_for":
+			if control || step.Duration != "" || step.Count != 0 || len(step.Sequence) != 0 || step.Until != nil {
+				return invalid(field, "wait_for accepts condition, timeout, and on_timeout")
+			}
+			if step.Condition == nil || len(step.Condition.inputs()) == 0 {
+				return invalid(field+".condition", "is required and must read at least one input, so it can change while waiting")
+			}
+			if err := validateWait(step.Timeout, field+".timeout"); err != nil {
+				return err
+			}
+			switch step.OnTimeout {
+			case "", "stop", "continue", "fail":
+			default:
+				return invalid(field+".on_timeout", "must be stop, continue, or fail")
+			}
+		case "refresh":
+			if control || step.Condition != nil {
+				return invalid(field, "refresh accepts no other fields")
+			}
+		case "repeat":
+			if control || step.Condition != nil || step.Duration != "" || step.Timeout != "" || step.OnTimeout != "" {
+				return invalid(field, "repeat accepts count, sequence, and until")
+			}
+			if step.Count < 1 || step.Count > maxRepeat {
+				return invalid(field+".count", fmt.Sprintf("must be between 1 and %d", maxRepeat))
+			}
+			if len(step.Sequence) == 0 {
+				return invalid(field+".sequence", "requires at least one step")
+			}
+			if err := validateCondition(step.Until, field+".until", scope, 0); err != nil {
+				return err
+			}
+			if err := validateSteps(step.Sequence, field+".sequence", scope, seen, depth+1); err != nil {
+				return err
+			}
 		case "ha_service":
 			if branching {
 				return invalid(field, "ha_service does not accept then, else, choices, or default")
@@ -498,10 +568,34 @@ func validateSteps(steps []Step, path string, scope conditionScope, seen map[str
 				return err
 			}
 		default:
-			return invalid(field+".type", "must be ha_service, if, or choose")
+			return invalid(field+".type", "must be ha_service, if, choose, delay, wait_for, refresh, or repeat")
 		}
 	}
 	return nil
+}
+
+func validateWait(value, path string) error {
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration < time.Second || duration > maxWait {
+		return invalid(path, "must be a duration from 1s to 24h, such as \"10m\"")
+	}
+	return nil
+}
+
+// expanded counts the steps a run could walk, with repeats multiplied out.
+func expanded(steps []Step) int {
+	total := 0
+	for _, step := range steps {
+		total++
+		if step.Type == "repeat" {
+			total += step.Count * expanded(step.Sequence)
+			continue
+		}
+		for _, nested := range step.children() {
+			total += expanded(nested)
+		}
+	}
+	return total
 }
 
 func validateService(step Step, field string) error {

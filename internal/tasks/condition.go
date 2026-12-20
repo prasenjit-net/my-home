@@ -249,3 +249,18 @@ func truth(value bool) Truth {
 	}
 	return False
 }
+
+// inputs lists the input IDs a condition reads.
+func (c *Condition) inputs() []string {
+	if c == nil {
+		return nil
+	}
+	var ids []string
+	if c.Input != "" {
+		ids = append(ids, c.Input)
+	}
+	for i := range c.Conditions {
+		ids = append(ids, c.Conditions[i].inputs()...)
+	}
+	return ids
+}

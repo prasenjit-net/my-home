@@ -38,7 +38,7 @@ func (r *Runtime) events(ctx context.Context, source EventSource) {
 	defer refresh.Stop()
 	for ctx.Err() == nil {
 		events, cancel := source.SubscribeStates(1024)
-		r.consume(ctx, events, &index, refresh.C)
+		r.consume(ctx, events, &eventIndex{triggers: index, waiting: r.loadWaiting(ctx)}, refresh.C)
 		cancel()
 		if ctx.Err() == nil {
 			r.opts.Logger.Warn("task event subscription fell behind; events in the gap were not admitted")
@@ -46,23 +46,62 @@ func (r *Runtime) events(ctx context.Context, source EventSource) {
 	}
 }
 
-func (r *Runtime) consume(ctx context.Context, events <-chan StateEvent, index *map[string][]eventWatch, tick <-chan time.Time) {
+// eventIndex routes state changes to the triggers that watch them and to
+// runs waiting on them.
+type eventIndex struct {
+	triggers map[string][]eventWatch
+	waiting  map[string]bool
+}
+
+func (r *Runtime) consume(ctx context.Context, events <-chan StateEvent, index *eventIndex, tick <-chan time.Time) {
+	reload := func() {
+		index.triggers, index.waiting = r.loadEventIndex(ctx), r.loadWaiting(ctx)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick:
-			*index = r.loadEventIndex(ctx)
+			reload()
 		case <-r.refresh:
-			*index = r.loadEventIndex(ctx)
+			reload()
 		case event, ok := <-events:
 			if !ok {
 				return
 			}
-			for _, watch := range (*index)[event.EntityID] {
+			for _, watch := range index.triggers[event.EntityID] {
 				r.admitEvent(ctx, watch, event)
 			}
+			if index.waiting[event.EntityID] {
+				r.wakeWaiting(ctx, event.EntityID)
+			}
 		}
+	}
+}
+
+func (r *Runtime) loadWaiting(ctx context.Context) map[string]bool {
+	waiting, err := r.opts.Store.WaitingEntities(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.opts.Logger.Error("load waiting task runs", "error", err)
+		}
+		return map[string]bool{}
+	}
+	return waiting
+}
+
+// wakeWaiting makes runs waiting on an entity claimable, so a wait_for step
+// rechecks its condition as soon as the state cache has the change.
+func (r *Runtime) wakeWaiting(ctx context.Context, entityID string) {
+	woke, err := r.opts.Store.WakeWaiting(ctx, entityID, r.now())
+	if err != nil {
+		if ctx.Err() == nil {
+			r.opts.Logger.Error("wake waiting task runs", "entity_id", entityID, "error", err)
+		}
+		return
+	}
+	if woke {
+		r.signalWorkers()
 	}
 }
 

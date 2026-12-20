@@ -61,23 +61,25 @@ type OccurrenceView struct {
 }
 
 type RunDetail struct {
-	ID          string        `json:"id"`
-	TaskID      string        `json:"task_id"`
-	TaskName    string        `json:"task_name"`
-	Revision    int           `json:"revision"`
-	TriggerID   string        `json:"trigger_id"`
-	DueAt       time.Time     `json:"due_at"`
-	AdmittedAt  *time.Time    `json:"admitted_at,omitempty"`
-	State       string        `json:"state"`
-	Outcome     string        `json:"outcome,omitempty"`
-	ClaimedAt   *time.Time    `json:"claimed_at,omitempty"`
-	CompletedAt *time.Time    `json:"completed_at,omitempty"`
-	Admission   Snapshot      `json:"admission_snapshot,omitempty"`
-	Snapshot    Snapshot      `json:"snapshot,omitempty"`
-	Gate        string        `json:"gate_result,omitempty"`
-	Trace       []TraceEntry  `json:"trace"`
-	Attempts    []StepAttempt `json:"attempts"`
-	Definition  *Definition   `json:"definition,omitempty"`
+	ID          string     `json:"id"`
+	TaskID      string     `json:"task_id"`
+	TaskName    string     `json:"task_name"`
+	Revision    int        `json:"revision"`
+	TriggerID   string     `json:"trigger_id"`
+	DueAt       time.Time  `json:"due_at"`
+	AdmittedAt  *time.Time `json:"admitted_at,omitempty"`
+	State       string     `json:"state"`
+	Outcome     string     `json:"outcome,omitempty"`
+	ClaimedAt   *time.Time `json:"claimed_at,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	// ResumeAt is when a waiting run next continues, at the latest.
+	ResumeAt   *time.Time    `json:"resume_at,omitempty"`
+	Admission  Snapshot      `json:"admission_snapshot,omitempty"`
+	Snapshot   Snapshot      `json:"snapshot,omitempty"`
+	Gate       string        `json:"gate_result,omitempty"`
+	Trace      []TraceEntry  `json:"trace"`
+	Attempts   []StepAttempt `json:"attempts"`
+	Definition *Definition   `json:"definition,omitempty"`
 }
 
 type ProblemCount struct {
@@ -95,11 +97,11 @@ const summaryColumns = `
 	(SELECT MIN(o.due_at) FROM occurrences o WHERE o.task_id = t.id AND o.outcome = 'planned'),
 	(SELECT COUNT(*) FROM occurrences o WHERE o.task_id = t.id AND o.outcome = 'admitted'),
 	(SELECT COUNT(*) FROM occurrences o JOIN runs x ON x.occurrence_id = o.id
-		WHERE o.task_id = t.id AND x.state IN ('queued', 'running', 'interrupted')),
+		WHERE o.task_id = t.id AND x.state IN ('queued', 'running', 'waiting', 'interrupted')),
 	(SELECT COALESCE(x.state, o.outcome) || '|' || COALESCE(x.completed_at, o.decided_at, '')
 		FROM occurrences o LEFT JOIN runs x ON x.occurrence_id = o.id
 		WHERE o.task_id = t.id AND o.outcome NOT IN ('planned', 'after_stop')
-		AND (x.id IS NULL OR x.state NOT IN ('queued', 'running', 'interrupted'))
+		AND (x.id IS NULL OR x.state NOT IN ('queued', 'running', 'waiting', 'interrupted'))
 		ORDER BY COALESCE(x.completed_at, o.decided_at) DESC LIMIT 1)`
 
 type rowScanner interface {
@@ -238,14 +240,14 @@ func (s *Store) Occurrences(ctx context.Context, taskID string, limit int) ([]Oc
 func (s *Store) RunDetail(ctx context.Context, id string) (RunDetail, error) {
 	var detail RunDetail
 	var due, definition string
-	var decided, claimed, completed, admission, snapshot, gate, trace, outcome sql.NullString
+	var decided, claimed, completed, admission, snapshot, gate, trace, outcome, resume sql.NullString
 	err := s.reader.QueryRowContext(ctx, `
 		SELECT r.id, o.task_id, o.revision, o.trigger_id, o.due_at, o.decided_at, r.state, r.outcome,
-			r.claimed_at, r.completed_at, o.snapshot, r.snapshot, r.gate_result, r.trace, rev.definition
+			r.claimed_at, r.completed_at, o.snapshot, r.snapshot, r.gate_result, r.trace, rev.definition, r.resume_at
 		FROM runs r JOIN occurrences o ON o.id = r.occurrence_id
 		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
 		WHERE r.id = ?`, id).Scan(&detail.ID, &detail.TaskID, &detail.Revision, &detail.TriggerID, &due, &decided,
-		&detail.State, &outcome, &claimed, &completed, &admission, &snapshot, &gate, &trace, &definition)
+		&detail.State, &outcome, &claimed, &completed, &admission, &snapshot, &gate, &trace, &definition, &resume)
 	if err != nil {
 		return RunDetail{}, err
 	}
@@ -254,6 +256,7 @@ func (s *Store) RunDetail(ctx context.Context, id string) (RunDetail, error) {
 	}
 	detail.Outcome, detail.Gate = outcome.String, gate.String
 	detail.AdmittedAt, detail.ClaimedAt, detail.CompletedAt = parseNullable(decided), parseNullable(claimed), parseNullable(completed)
+	detail.ResumeAt = parseNullable(resume)
 	var parsed Definition
 	if err := json.Unmarshal([]byte(definition), &parsed); err != nil {
 		return RunDetail{}, err

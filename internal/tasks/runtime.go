@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"strings"
 	"sync"
 	"time"
 )
@@ -32,7 +31,10 @@ type RuntimeOptions struct {
 	SyncWait time.Duration
 	// Settle bounds how long a step waits to observe its intended state.
 	Settle time.Duration
-	Logger *slog.Logger
+	// WaitRecheck is how often a wait_for step rechecks its condition when no
+	// state change has woken it.
+	WaitRecheck time.Duration
+	Logger      *slog.Logger
 }
 
 // Runtime schedules due occurrences and executes admitted runs. It runs one
@@ -67,6 +69,9 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 	}
 	if opts.Workers < 1 {
 		opts.Workers = 2
+	}
+	if opts.WaitRecheck <= 0 {
+		opts.WaitRecheck = 30 * time.Second
 	}
 	if opts.Poll <= 0 {
 		opts.Poll = time.Second
@@ -259,7 +264,7 @@ func (r *Runtime) worker(claimCtx, workCtx context.Context) {
 			}
 			continue
 		}
-		r.execute(workCtx, run, false)
+		r.execute(workCtx, run, run.Resumed)
 	}
 }
 
@@ -278,353 +283,6 @@ func (r *Runtime) waitSynced(ctx context.Context) bool {
 		}
 	}
 	return true
-}
-
-type stepResult struct {
-	Status     string `json:"status"`
-	Error      string `json:"error,omitempty"`
-	Reconciled bool   `json:"reconciled,omitempty"`
-}
-
-type stepRequest struct {
-	Service string         `json:"service"`
-	Targets []string       `json:"targets"`
-	Data    map[string]any `json:"data,omitempty"`
-}
-
-type execution struct {
-	r        *Runtime
-	run      Run
-	ctx      context.Context
-	snapshot Snapshot
-	attempts map[string]StepAttempt
-	trace    []TraceEntry
-
-	succeeded int
-	failures  []string
-	uncertain bool
-	cancelled bool
-	abandoned bool
-
-	// dry walks the steps without dispatching or writing anything, and
-	// collects the calls a run would make.
-	dry     bool
-	planned []PlannedCall
-}
-
-func (e *execution) record(stepID, kind, result, detail string) {
-	e.trace = append(e.trace, TraceEntry{StepID: stepID, Kind: kind, Result: result, Detail: detail, At: e.r.now()})
-}
-
-// execute runs one claimed run to an outcome. Store writes do not use ctx, so
-// a shutdown that cancels ctx abandons the run without recording an outcome.
-func (r *Runtime) execute(ctx context.Context, run Run, resumed bool) {
-	store := context.WithoutCancel(ctx)
-	e := &execution{r: r, run: run, ctx: ctx, snapshot: run.Snapshot, attempts: map[string]StepAttempt{}}
-	gate := run.Gate
-	if resumed {
-		attempts, err := r.opts.Store.Attempts(store, run.ID)
-		if err != nil {
-			r.opts.Logger.Error("load step attempts", "run_id", run.ID, "error", err)
-			return
-		}
-		for _, attempt := range attempts {
-			if len(attempt.Result) > 0 {
-				e.attempts[attempt.StepID] = attempt
-			}
-		}
-		e.record("", "resume", "interrupted", "resumed after restart with the original input snapshot")
-	} else {
-		if len(run.Definition.Inputs) > 0 {
-			r.waitSynced(ctx)
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		e.snapshot = WithTrigger(Capture(r.opts.Home, run.Definition.Inputs, r.now()), run.TriggerID)
-		gate = Evaluate(run.Definition.Condition, e.snapshot)
-		if err := r.opts.Store.Begin(store, run.ID, e.snapshot, gate); err != nil {
-			r.opts.Logger.Error("begin task run", "run_id", run.ID, "error", err)
-			return
-		}
-		e.record("", "trigger", run.TriggerID, "")
-		if run.Definition.Condition != nil {
-			e.record("", "gate", string(gate), "task gate rechecked at run start")
-		}
-		if gate != True {
-			r.finish(store, run, "skipped", "gate_recheck_"+string(gate), e.snapshot, gate, e.trace)
-			return
-		}
-	}
-
-	e.steps(run.Definition.Actions)
-	if e.abandoned {
-		return
-	}
-	var state, outcome string
-	switch {
-	case e.cancelled:
-		state, outcome = "cancelled", fmt.Sprintf("cancelled after %d action(s)", e.succeeded)
-	case e.uncertain:
-		state, outcome = "uncertain", firstOr(e.failures, "an action may not have taken effect")
-	case len(e.failures) > 0 && e.succeeded > 0:
-		state, outcome = "partial", e.failures[0]
-	case len(e.failures) > 0:
-		state, outcome = "failed", e.failures[0]
-	default:
-		state, outcome = "succeeded", fmt.Sprintf("%d action(s) acknowledged", e.succeeded)
-	}
-	r.finish(store, run, state, outcome, e.snapshot, gate, e.trace)
-}
-
-func firstOr(values []string, fallback string) string {
-	if len(values) > 0 {
-		return values[0]
-	}
-	return fallback
-}
-
-func (r *Runtime) finish(ctx context.Context, run Run, state, outcome string, snapshot Snapshot, gate Truth, trace []TraceEntry) {
-	if err := r.opts.Store.Finish(ctx, run.ID, state, outcome, snapshot, gate, trace, r.now()); err != nil {
-		r.opts.Logger.Error("finish task run", "run_id", run.ID, "error", err)
-		return
-	}
-	r.opts.Logger.Info("task run finished", "task_id", run.TaskID, "run_id", run.ID, "state", state, "outcome", outcome)
-}
-
-// steps walks a sequence and reports whether execution must stop.
-func (e *execution) steps(steps []Step) bool {
-	for _, step := range steps {
-		if e.ctx.Err() != nil {
-			e.abandoned = true
-			return true
-		}
-		switch step.Type {
-		case "if":
-			truth := Evaluate(step.Condition, e.snapshot)
-			if truth == Indeterminate {
-				e.record(step.ID, "condition", string(truth), "input error; no branch was run")
-				e.failures = append(e.failures, step.ID+": input error")
-				return true
-			}
-			branch, body := "then", step.Then
-			if truth == False {
-				branch, body = "else", step.Else
-			}
-			e.record(step.ID, "branch", branch, "")
-			if e.steps(body) {
-				return true
-			}
-		case "choose":
-			chosen, body := "default", step.Default
-			for i, choice := range step.Choices {
-				truth := Evaluate(choice.Condition, e.snapshot)
-				if truth == Indeterminate {
-					e.record(step.ID, "condition", string(truth), fmt.Sprintf("choice %d: input error; no branch was run", i))
-					e.failures = append(e.failures, step.ID+": input error")
-					return true
-				}
-				if truth == True {
-					chosen, body = fmt.Sprintf("choice %d", i), choice.Sequence
-					break
-				}
-			}
-			e.record(step.ID, "branch", chosen, "")
-			if e.steps(body) {
-				return true
-			}
-		case "ha_service":
-			if e.service(step) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (e *execution) service(step Step) bool {
-	r, store := e.r, context.WithoutCancel(e.ctx)
-	if step.Condition != nil {
-		switch truth := Evaluate(step.Condition, e.snapshot); truth {
-		case False:
-			e.record(step.ID, "condition", string(truth), "step skipped")
-			return false
-		case Indeterminate:
-			e.record(step.ID, "condition", string(truth), "input error; step not dispatched")
-			e.failures = append(e.failures, step.ID+": input error")
-			return !step.ContinueOnError
-		default:
-			e.record(step.ID, "condition", string(truth), "")
-		}
-	}
-	if previous, ok := e.attempts[step.ID]; ok {
-		var result stepResult
-		_ = json.Unmarshal(previous.Result, &result)
-		detail := "recorded before restart"
-		if result.Reconciled {
-			detail = "verified from device state after restart"
-		}
-		e.record(step.ID, "dispatch", result.Status, detail)
-		return e.apply(step, result)
-	}
-	if err := r.opts.Allow.Check(step.Service, step.Targets); err != nil {
-		e.record(step.ID, "dispatch", "blocked", err.Error())
-		e.failures = append(e.failures, step.ID+": "+err.Error())
-		if e.dry {
-			return true
-		}
-		if blockErr := r.opts.Store.Block(store, e.run.TaskID, err.Error(), r.now()); blockErr != nil && !errors.Is(blockErr, ErrTaskState) {
-			r.opts.Logger.Error("block task", "task_id", e.run.TaskID, "error", blockErr)
-		}
-		return true
-	}
-
-	data, err := r.serviceData(step)
-	if err != nil {
-		e.record(step.ID, "dispatch", "failed", "not dispatched: "+err.Error())
-		e.failures = append(e.failures, step.ID+": "+err.Error())
-		return !step.ContinueOnError
-	}
-	call := stepRequest{Service: step.Service, Targets: step.Targets, Data: data}
-	if e.dry {
-		return e.plan(step, call)
-	}
-	request, _ := json.Marshal(call)
-	attempt := StepAttempt{StepID: step.ID, Number: 1, Request: request}
-	if err := r.opts.Store.StartStep(store, e.run.ID, attempt, r.now()); err != nil {
-		if errors.Is(err, ErrTaskState) {
-			e.cancelled = true
-			e.record(step.ID, "dispatch", "cancelled", "the task was cancelled before this step")
-			return true
-		}
-		r.opts.Logger.Error("record step attempt", "run_id", e.run.ID, "error", err)
-		e.failures = append(e.failures, step.ID+": could not record the attempt")
-		return true
-	}
-	err = r.opts.Home.CallService(e.ctx, step.Service, step.Targets, data)
-	if err != nil && e.ctx.Err() != nil {
-		// Shutdown interrupted the call. Leave the attempt unresolved for the
-		// next process to reconcile.
-		e.abandoned = true
-		return true
-	}
-	result := stepResult{Status: "succeeded"}
-	switch {
-	case err == nil:
-	case errors.Is(err, ErrActionRejected):
-		result = stepResult{Status: "failed", Error: err.Error()}
-	default:
-		result = stepResult{Status: "uncertain", Error: err.Error()}
-	}
-	attempt.Result, _ = json.Marshal(result)
-	if result.Status == "succeeded" {
-		attempt.Observed = r.observe(e.ctx, call)
-	}
-	if err := r.opts.Store.FinishStep(store, e.run.ID, attempt, r.now()); err != nil {
-		r.opts.Logger.Error("record step result", "run_id", e.run.ID, "error", err)
-	}
-	e.record(step.ID, "dispatch", result.Status, result.Error)
-	return e.apply(step, result)
-}
-
-// PlannedCall is a service call a dry run would make, with whether each
-// target already shows its effect.
-type PlannedCall struct {
-	StepID   string          `json:"step_id"`
-	Service  string          `json:"service"`
-	Targets  []string        `json:"targets"`
-	Data     map[string]any  `json:"data,omitempty"`
-	Already  map[string]bool `json:"already_in_state,omitempty"`
-	Verified bool            `json:"verifiable"`
-}
-
-func (e *execution) plan(step Step, call stepRequest) bool {
-	planned := PlannedCall{StepID: step.ID, Service: call.Service, Targets: call.Targets, Data: call.Data}
-	var already []string
-	for _, target := range call.Targets {
-		entity, ok := e.r.opts.Home.Entity(target)
-		matches, comparable := reached(call, entity)
-		planned.Verified = comparable
-		if comparable {
-			if planned.Already == nil {
-				planned.Already = map[string]bool{}
-			}
-			planned.Already[target] = ok && matches
-			if ok && matches {
-				already = append(already, target)
-			}
-		}
-	}
-	detail := ""
-	if len(already) > 0 {
-		detail = "already in the intended state: " + strings.Join(already, ", ")
-	}
-	e.record(step.ID, "dispatch", "would_dispatch", detail)
-	e.planned = append(e.planned, planned)
-	e.succeeded++
-	return false
-}
-
-// DryRunResult is what a run would do now, from the current state cache.
-type DryRunResult struct {
-	TriggerID string        `json:"trigger_id"`
-	Inputs    Snapshot      `json:"inputs,omitempty"`
-	Gate      Truth         `json:"gate,omitempty"`
-	Outcome   string        `json:"outcome"`
-	Trace     []TraceEntry  `json:"trace"`
-	Calls     []PlannedCall `json:"calls"`
-	Synced    bool          `json:"home_assistant_synced"`
-}
-
-// DryRun evaluates a definition as if triggerID fired now: it samples the
-// inputs, checks the gate, and walks the steps, recording the calls a run
-// would make without dispatching any of them or writing to the store.
-func DryRun(home Home, allow Allowlist, definition Definition, triggerID string, now func() time.Time) DryRunResult {
-	if triggerID == "" && len(definition.Triggers) > 0 {
-		triggerID = definition.Triggers[0].ID
-	}
-	r := &Runtime{opts: RuntimeOptions{Home: home, Allow: allow, Now: now}}
-	e := &execution{r: r, ctx: context.Background(), dry: true, attempts: map[string]StepAttempt{}}
-	e.snapshot = WithTrigger(Capture(home, definition.Inputs, r.now()), triggerID)
-	result := DryRunResult{TriggerID: triggerID, Synced: home.Synced(), Calls: []PlannedCall{}}
-	e.record("", "trigger", triggerID, "dry run: nothing is dispatched")
-	result.Gate = Evaluate(definition.Condition, e.snapshot)
-	if definition.Condition != nil {
-		e.record("", "gate", string(result.Gate), "task gate")
-	}
-	switch {
-	case result.Gate != True:
-		result.Outcome = "suppressed: the task gate is " + string(result.Gate)
-	default:
-		e.steps(definition.Actions)
-		switch {
-		case len(e.failures) > 0:
-			result.Outcome = "would fail: " + e.failures[0]
-		case len(e.planned) == 0:
-			result.Outcome = "would succeed without calling any service"
-		default:
-			result.Outcome = fmt.Sprintf("would call %d service(s)", len(e.planned))
-		}
-		result.Calls = append(result.Calls, e.planned...)
-	}
-	result.Trace = e.trace
-	result.Inputs = e.snapshot
-	delete(result.Inputs, TriggerKey)
-	return result
-}
-
-func (e *execution) apply(step Step, result stepResult) bool {
-	switch result.Status {
-	case "succeeded":
-		e.succeeded++
-		return false
-	case "failed":
-		e.failures = append(e.failures, step.ID+": "+result.Error)
-	default:
-		e.uncertain = true
-		e.failures = append(e.failures, step.ID+": outcome uncertain: "+result.Error)
-	}
-	return !step.ContinueOnError
 }
 
 type observedTarget struct {
@@ -743,6 +401,15 @@ type UnitSystem interface {
 // targets and checks them against the limits each target reports.
 func (r *Runtime) serviceData(step Step) (map[string]any, error) {
 	return serviceData(r.opts.Home, step)
+}
+
+// refreshEvents asks the event loop to reload its indexes, such as after a
+// run starts waiting on an entity.
+func (r *Runtime) refreshEvents() {
+	select {
+	case r.refresh <- struct{}{}:
+	default:
+	}
 }
 
 func serviceData(home Home, step Step) (map[string]any, error) {

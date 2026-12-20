@@ -33,6 +33,7 @@ type TaskSummary struct {
 	AuthorSession  string     `json:"-"`
 	ActivatedAt    *time.Time `json:"activated_at,omitempty"`
 	StateChangedAt *time.Time `json:"state_changed_at,omitempty"`
+	CopiedFrom     string     `json:"copied_from,omitempty"`
 }
 
 type TaskFilter struct {
@@ -93,7 +94,7 @@ type ProblemCount struct {
 // by creation time. It is one literal so no SQL is ever assembled at runtime.
 const summaryQuery = `SELECT
 	t.id, t.state, t.state_reason, t.current_revision, t.created_at, t.owner_id, t.activated_at, t.state_changed_at,
-	r.definition, r.author_session,
+	COALESCE(t.copied_from, ''), r.definition, r.author_session,
 	(SELECT MIN(o.due_at) FROM occurrences o WHERE o.task_id = t.id AND o.outcome = 'planned'),
 	(SELECT COUNT(*) FROM occurrences o WHERE o.task_id = t.id AND o.outcome = 'admitted'),
 	(SELECT COUNT(*) FROM occurrences o JOIN runs x ON x.occurrence_id = o.id
@@ -118,7 +119,7 @@ func scanSummary(row rowScanner) (TaskSummary, error) {
 	var created, definition string
 	var activated, changed, next, last sql.NullString
 	if err := row.Scan(&task.ID, &task.State, &task.StateReason, &task.Revision, &created, &task.OwnerID,
-		&activated, &changed, &definition, &task.AuthorSession, &next, &task.AdmittedRuns, &task.Outstanding, &last); err != nil {
+		&activated, &changed, &task.CopiedFrom, &definition, &task.AuthorSession, &next, &task.AdmittedRuns, &task.Outstanding, &last); err != nil {
 		return TaskSummary{}, err
 	}
 	var err error

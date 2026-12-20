@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -304,6 +305,11 @@ type execution struct {
 	uncertain bool
 	cancelled bool
 	abandoned bool
+
+	// dry walks the steps without dispatching or writing anything, and
+	// collects the calls a run would make.
+	dry     bool
+	planned []PlannedCall
 }
 
 func (e *execution) record(stepID, kind, result, detail string) {
@@ -464,6 +470,9 @@ func (e *execution) service(step Step) bool {
 	if err := r.opts.Allow.Check(step.Service, step.Targets); err != nil {
 		e.record(step.ID, "dispatch", "blocked", err.Error())
 		e.failures = append(e.failures, step.ID+": "+err.Error())
+		if e.dry {
+			return true
+		}
 		if blockErr := r.opts.Store.Block(store, e.run.TaskID, err.Error(), r.now()); blockErr != nil && !errors.Is(blockErr, ErrTaskState) {
 			r.opts.Logger.Error("block task", "task_id", e.run.TaskID, "error", blockErr)
 		}
@@ -477,6 +486,9 @@ func (e *execution) service(step Step) bool {
 		return !step.ContinueOnError
 	}
 	call := stepRequest{Service: step.Service, Targets: step.Targets, Data: data}
+	if e.dry {
+		return e.plan(step, call)
+	}
 	request, _ := json.Marshal(call)
 	attempt := StepAttempt{StepID: step.ID, Number: 1, Request: request}
 	if err := r.opts.Store.StartStep(store, e.run.ID, attempt, r.now()); err != nil {
@@ -513,6 +525,92 @@ func (e *execution) service(step Step) bool {
 	}
 	e.record(step.ID, "dispatch", result.Status, result.Error)
 	return e.apply(step, result)
+}
+
+// PlannedCall is a service call a dry run would make, with whether each
+// target already shows its effect.
+type PlannedCall struct {
+	StepID   string          `json:"step_id"`
+	Service  string          `json:"service"`
+	Targets  []string        `json:"targets"`
+	Data     map[string]any  `json:"data,omitempty"`
+	Already  map[string]bool `json:"already_in_state,omitempty"`
+	Verified bool            `json:"verifiable"`
+}
+
+func (e *execution) plan(step Step, call stepRequest) bool {
+	planned := PlannedCall{StepID: step.ID, Service: call.Service, Targets: call.Targets, Data: call.Data}
+	var already []string
+	for _, target := range call.Targets {
+		entity, ok := e.r.opts.Home.Entity(target)
+		matches, comparable := reached(call, entity)
+		planned.Verified = comparable
+		if comparable {
+			if planned.Already == nil {
+				planned.Already = map[string]bool{}
+			}
+			planned.Already[target] = ok && matches
+			if ok && matches {
+				already = append(already, target)
+			}
+		}
+	}
+	detail := ""
+	if len(already) > 0 {
+		detail = "already in the intended state: " + strings.Join(already, ", ")
+	}
+	e.record(step.ID, "dispatch", "would_dispatch", detail)
+	e.planned = append(e.planned, planned)
+	e.succeeded++
+	return false
+}
+
+// DryRunResult is what a run would do now, from the current state cache.
+type DryRunResult struct {
+	TriggerID string        `json:"trigger_id"`
+	Inputs    Snapshot      `json:"inputs,omitempty"`
+	Gate      Truth         `json:"gate,omitempty"`
+	Outcome   string        `json:"outcome"`
+	Trace     []TraceEntry  `json:"trace"`
+	Calls     []PlannedCall `json:"calls"`
+	Synced    bool          `json:"home_assistant_synced"`
+}
+
+// DryRun evaluates a definition as if triggerID fired now: it samples the
+// inputs, checks the gate, and walks the steps, recording the calls a run
+// would make without dispatching any of them or writing to the store.
+func DryRun(home Home, allow Allowlist, definition Definition, triggerID string, now func() time.Time) DryRunResult {
+	if triggerID == "" && len(definition.Triggers) > 0 {
+		triggerID = definition.Triggers[0].ID
+	}
+	r := &Runtime{opts: RuntimeOptions{Home: home, Allow: allow, Now: now}}
+	e := &execution{r: r, ctx: context.Background(), dry: true, attempts: map[string]StepAttempt{}}
+	e.snapshot = WithTrigger(Capture(home, definition.Inputs, r.now()), triggerID)
+	result := DryRunResult{TriggerID: triggerID, Synced: home.Synced(), Calls: []PlannedCall{}}
+	e.record("", "trigger", triggerID, "dry run: nothing is dispatched")
+	result.Gate = Evaluate(definition.Condition, e.snapshot)
+	if definition.Condition != nil {
+		e.record("", "gate", string(result.Gate), "task gate")
+	}
+	switch {
+	case result.Gate != True:
+		result.Outcome = "suppressed: the task gate is " + string(result.Gate)
+	default:
+		e.steps(definition.Actions)
+		switch {
+		case len(e.failures) > 0:
+			result.Outcome = "would fail: " + e.failures[0]
+		case len(e.planned) == 0:
+			result.Outcome = "would succeed without calling any service"
+		default:
+			result.Outcome = fmt.Sprintf("would call %d service(s)", len(e.planned))
+		}
+		result.Calls = append(result.Calls, e.planned...)
+	}
+	result.Trace = e.trace
+	result.Inputs = e.snapshot
+	delete(result.Inputs, TriggerKey)
+	return result
 }
 
 func (e *execution) apply(step Step, result stepResult) bool {

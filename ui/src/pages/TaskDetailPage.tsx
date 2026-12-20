@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, MessageSquare, Pause, Play } from 'lucide-react'
+import { ArrowLeft, Ban, FlaskConical, MessageSquare, Pause, Play } from 'lucide-react'
 import HomeAssistantHealth from '../components/HomeAssistantHealth'
 import OutcomeBadge from '../components/OutcomeBadge'
-import { formatTime, outcomeLabels, tasksApi, type Occurrence, type Snapshot } from '../services/tasks'
+import { formatTime, outcomeLabels, tasksApi, type Occurrence, type Snapshot, type TraceEntry } from '../services/tasks'
 
 const card = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
 const button = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-300 px-3 text-sm font-semibold hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
@@ -30,6 +30,107 @@ function SnapshotTable({ title, snapshot }: { title: string; snapshot?: Snapshot
   )
 }
 
+function TraceList({ trace }: { trace: TraceEntry[] }) {
+  return (
+    <div>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Trace</h4>
+      {trace.length === 0 ? <p className="mt-1 text-xs text-gray-500">No steps recorded yet.</p> : (
+        <ol className="mt-1 space-y-1 text-xs">
+          {trace.map((entry, index) => (
+            <li key={index} className="flex flex-wrap items-center gap-2">
+              <span className="tabular-nums text-gray-500 dark:text-slate-400">{formatTime(entry.at)}</span>
+              <span className="font-semibold">{entry.kind}</span>
+              {entry.step_id && <code>{entry.step_id}</code>}
+              <OutcomeBadge value={entry.result} />
+              {entry.detail && <span className="text-gray-600 dark:text-slate-300">{entry.detail}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+function DryRun({ id, triggers }: { id: string; triggers: string[] }) {
+  const [trigger, setTrigger] = useState(triggers[0] ?? '')
+  const dry = useMutation({ mutationFn: () => tasksApi.dryRun(id, trigger) })
+  return (
+    <section className={card} aria-labelledby="dry-run-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="dry-run-title" className="text-sm font-semibold">Dry run</h2>
+          <p className="mt-1 text-xs text-gray-600 dark:text-slate-400">What a run would do now, from current Home Assistant state. Nothing is called.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {triggers.length > 1 && (
+            <label className="text-xs">
+              <span className="sr-only">Trigger</span>
+              <select className="min-h-10 rounded-xl border border-gray-300 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-900" value={trigger} onChange={(event) => setTrigger(event.target.value)}>
+                {triggers.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+          )}
+          <button type="button" className={button} disabled={dry.isPending} onClick={() => dry.mutate()}><FlaskConical aria-hidden="true" className="h-4 w-4" /> Dry run</button>
+        </div>
+      </div>
+      {dry.isError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{dry.error.message}</p>}
+      {dry.data && (
+        <div className="mt-3 space-y-4 rounded-xl bg-gray-50 p-4 dark:bg-slate-950" aria-live="polite">
+          <p className="text-sm font-semibold">{dry.data.outcome}</p>
+          {!dry.data.home_assistant_synced && <p className="text-xs text-amber-800 dark:text-amber-200">Home Assistant is not synced, so inputs may read as stale.</p>}
+          <SnapshotTable title="Inputs now" snapshot={dry.data.inputs} />
+          <TraceList trace={dry.data.trace} />
+          {dry.data.calls.length > 0 && (
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Would call</h4>
+              <ul className="mt-1 space-y-1 text-xs">
+                {dry.data.calls.map((call) => (
+                  <li key={call.step_id}>
+                    <code>{call.step_id}</code> · {call.service} on {call.targets.map((target) => `${target}${call.already_in_state?.[target] ? ' (already there)' : ''}`).join(', ')}
+                    {call.data && <> · {JSON.stringify(call.data)}</>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Revisions({ id, current }: { id: string; current: number }) {
+  const revisions = useQuery({ queryKey: ['tasks', 'revisions', id, current], queryFn: () => tasksApi.revisions(id) })
+  return (
+    <section className={card} aria-labelledby="revisions-title">
+      <h2 id="revisions-title" className="text-sm font-semibold">Revision history</h2>
+      <p className="mt-1 text-xs text-gray-600 dark:text-slate-400">Each run executes the revision it was admitted under.</p>
+      {revisions.isPending && <p className="mt-3 text-xs text-gray-500">Loading revisions…</p>}
+      {revisions.isError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{revisions.error.message}</p>}
+      {revisions.data && (
+        <ol className="mt-2 divide-y divide-gray-100 dark:divide-slate-800">
+          {revisions.data.revisions.map((entry) => (
+            <li key={entry.revision} className="py-3 text-sm">
+              <details>
+                <summary className="cursor-pointer">
+                  <span className="font-semibold">Revision {entry.revision}</span>
+                  {entry.revision === current && <span className="ml-2 text-xs text-emerald-700 dark:text-emerald-300">current</span>}
+                  <span className="ml-2 text-xs text-gray-600 dark:text-slate-400">{formatTime(entry.created_at)} by {entry.created_by} · {entry.admitted_runs} run(s)</span>
+                </summary>
+                {entry.note && <p className="mt-2 text-xs italic">“{entry.note}”</p>}
+                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-gray-700 dark:text-slate-300">
+                  {entry.changes.map((change, index) => <li key={index}>{change}</li>)}
+                </ul>
+                <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-50 p-3 text-xs dark:bg-slate-950">{JSON.stringify(entry.definition, null, 2)}</pre>
+              </details>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
 function RunTrace({ id }: { id: string }) {
   const run = useQuery({ queryKey: ['runs', id], queryFn: () => tasksApi.run(id), refetchInterval: (query) => ['queued', 'running'].includes(query.state.data?.state ?? '') ? 2000 : false })
   if (run.isPending) return <p className="text-xs text-gray-500">Loading trace…</p>
@@ -37,7 +138,8 @@ function RunTrace({ id }: { id: string }) {
   const detail = run.data
   return (
     <div className="space-y-4 rounded-xl bg-gray-50 p-4 dark:bg-slate-950">
-      <dl className="grid gap-2 text-xs sm:grid-cols-4">
+      <dl className="grid gap-2 text-xs sm:grid-cols-5">
+        <div><dt className="text-gray-500 dark:text-slate-400">Revision</dt><dd>{detail.revision}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Admitted</dt><dd>{formatTime(detail.admitted_at)}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Started</dt><dd>{formatTime(detail.claimed_at)}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Finished</dt><dd>{formatTime(detail.completed_at)}</dd></div>
@@ -45,22 +147,7 @@ function RunTrace({ id }: { id: string }) {
       </dl>
       <SnapshotTable title="Inputs at admission" snapshot={detail.admission_snapshot} />
       <SnapshotTable title="Inputs at run start" snapshot={detail.snapshot} />
-      <div>
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Trace</h4>
-        {detail.trace.length === 0 ? <p className="mt-1 text-xs text-gray-500">No steps recorded yet.</p> : (
-          <ol className="mt-1 space-y-1 text-xs">
-            {detail.trace.map((entry, index) => (
-              <li key={index} className="flex flex-wrap items-center gap-2">
-                <span className="tabular-nums text-gray-500 dark:text-slate-400">{formatTime(entry.at)}</span>
-                <span className="font-semibold">{entry.kind}</span>
-                {entry.step_id && <code>{entry.step_id}</code>}
-                <OutcomeBadge value={entry.result} />
-                {entry.detail && <span className="text-gray-600 dark:text-slate-300">{entry.detail}</span>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+      <TraceList trace={detail.trace} />
       {detail.attempts.length > 0 && (
         <div>
           <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Actions</h4>
@@ -159,6 +246,7 @@ export default function TaskDetailPage() {
             <OutcomeBadge value={detail.state} />
             {detail.state_reason && <span>{outcomeLabels[detail.state_reason] ?? detail.state_reason}</span>}
             <span>· revision {detail.revision} · created {formatTime(detail.created_at)} by {detail.created_by}</span>
+            {detail.copied_from && <span>· copied from <Link className="font-semibold text-primary-700 hover:underline dark:text-primary-200" to={`/tasks/${detail.copied_from}`}>another task</Link></span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -192,6 +280,10 @@ export default function TaskDetailPage() {
           </ul>
         )}
       </section>
+
+      {!terminal && <DryRun id={id} triggers={((detail.definition.triggers as { id: string }[] | undefined) ?? []).map((trigger) => trigger.id)} />}
+
+      <Revisions id={id} current={detail.revision} />
 
       <section className={card} aria-labelledby="definition-title">
         <details>

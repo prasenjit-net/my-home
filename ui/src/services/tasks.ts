@@ -20,6 +20,7 @@ export interface TaskSummary {
   last_outcome_at?: string
   problem: boolean
   activated_at?: string
+  copied_from?: string
 }
 
 export interface Observation {
@@ -91,6 +92,35 @@ export interface RunDetail {
   attempts: StepAttempt[]
 }
 
+export interface RevisionEntry {
+  revision: number
+  created_at?: string
+  created_by: string
+  note?: string
+  changes: string[]
+  definition: Record<string, unknown>
+  admitted_runs: number
+}
+
+export interface PlannedCall {
+  step_id: string
+  service: string
+  targets: string[]
+  data?: Record<string, unknown>
+  already_in_state?: Record<string, boolean>
+  verifiable: boolean
+}
+
+export interface DryRunResult {
+  trigger_id: string
+  inputs?: Snapshot
+  gate?: string
+  outcome: string
+  trace: TraceEntry[]
+  calls: PlannedCall[]
+  home_assistant_synced: boolean
+}
+
 export interface ProblemCount {
   total: number
   failed: number
@@ -120,6 +150,13 @@ export const tasksApi = {
   },
   get: async (id: string) => handleResponse<TaskDetail>(await fetch(`${API_BASE}/tasks/${encodeURIComponent(id)}`)),
   run: async (id: string) => handleResponse<RunDetail>(await fetch(`${API_BASE}/runs/${encodeURIComponent(id)}`)),
+  revisions: async (id: string) =>
+    handleResponse<{ revisions: RevisionEntry[] }>(await fetch(`${API_BASE}/tasks/${encodeURIComponent(id)}/revisions`)),
+  dryRun: async (id: string, trigger?: string) => {
+    const params = new URLSearchParams()
+    if (trigger) params.set('trigger', trigger)
+    return handleResponse<DryRunResult>(await fetch(`${API_BASE}/tasks/${encodeURIComponent(id)}/dry-run?${params}`))
+  },
   problems: async () => handleResponse<ProblemCount>(await fetch(`${API_BASE}/tasks/problems`)),
   acknowledge: async () => { await post('/tasks/problems/acknowledge') },
   lifecycle: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'cancel' }) =>
@@ -152,6 +189,7 @@ export const outcomeLabels: Record<string, string> = {
   cooldown: 'suppressed (cooldown)',
   triggers_exhausted: 'triggers exhausted',
   max_runs: 'run limit reached',
+  would_dispatch: 'would call',
   gate_recheck_false: 'skipped (gate recheck)',
   gate_recheck_indeterminate: 'skipped (gate unknown)',
 }

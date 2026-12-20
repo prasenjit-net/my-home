@@ -21,6 +21,7 @@ const (
 var (
 	ErrNotFound       = errors.New("task not found")
 	ErrPreviewExpired = errors.New("the preview token is unknown or expired; preview the task again")
+	ErrPreviewTarget  = errors.New("the preview token was made for a different operation; use it with the tool that matches its preview")
 )
 
 // HomeEntity is one entity in the state cache.
@@ -59,6 +60,9 @@ type preview struct {
 	definition Definition
 	draft      bool
 	expires    time.Time
+	// taskID and revision are set for a preview of a revision.
+	taskID   string
+	revision int
 }
 
 func NewService(opts ServiceOptions) (*Service, error) {
@@ -110,11 +114,30 @@ type PreviewResult struct {
 	GateNow        Truth       `json:"gate_now,omitempty"`
 	Inputs         Snapshot    `json:"inputs_now,omitempty"`
 	PreviewToken   string      `json:"preview_token,omitempty"`
+	// RevisionOf and Changes describe a preview of a revision.
+	RevisionOf *RevisionTarget `json:"revision_of,omitempty"`
+	Changes    []string        `json:"changes,omitempty"`
+	DryRun     *DryRunResult   `json:"dry_run,omitempty"`
+}
+
+// RevisionTarget identifies the task revision a revision preview replaces.
+type RevisionTarget struct {
+	TaskID       string `json:"task_id"`
+	Revision     int    `json:"revision"`
+	State        string `json:"state"`
+	AdmittedRuns int    `json:"admitted_runs"`
+	QueuedRuns   int    `json:"queued_runs"`
 }
 
 // check validates a parsed definition against the allowlist and the current
 // Home Assistant cache, returning errors and warnings.
 func (s *Service) check(definition Definition, now time.Time, draft bool) ([]Issue, []string) {
+	return s.checkTriggers(definition, now, draft, nil)
+}
+
+// checkTriggers is check with unchanged triggers exempt from timing checks: a
+// revision may keep a timed trigger that already fired.
+func (s *Service) checkTriggers(definition Definition, now time.Time, draft bool, unchanged map[string]bool) ([]Issue, []string) {
 	var issues []Issue
 	var warnings []string
 	if err := s.opts.Allow.CheckDefinition(definition); err != nil {
@@ -153,7 +176,7 @@ func (s *Service) check(definition Definition, now time.Time, draft bool) ([]Iss
 		}
 	}
 	for i, trigger := range definition.Triggers {
-		if trigger.Type != "timed_once" || trigger.At == nil || draft {
+		if trigger.Type != "timed_once" || trigger.At == nil || draft || unchanged[trigger.ID] {
 			continue
 		}
 		grace := s.opts.LateGrace
@@ -221,6 +244,10 @@ func (s *Service) Preview(ctx context.Context, raw []byte, sessionID string, dra
 }
 
 func (s *Service) savePreview(sessionID string, definition Definition, draft bool, now time.Time) string {
+	return s.storePreview(preview{session: sessionID, definition: definition, draft: draft, expires: now.Add(previewTTL)}, now)
+}
+
+func (s *Service) storePreview(entry preview, now time.Time) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for token, entry := range s.previews {
@@ -238,7 +265,7 @@ func (s *Service) savePreview(sessionID string, definition Definition, draft boo
 		delete(s.previews, oldest)
 	}
 	token := "pv_" + strings.ToLower(rand.Text())
-	s.previews[token] = preview{session: sessionID, definition: definition, draft: draft, expires: now.Add(previewTTL)}
+	s.previews[token] = entry
 	return token
 }
 
@@ -250,6 +277,8 @@ type CreateRequest struct {
 	OwnerID          string
 	SessionID        string
 	OperationKey     string
+	// CopyOf names the task this one copies, for provenance.
+	CopyOf string
 }
 
 type CreateResult struct {
@@ -273,6 +302,9 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResu
 		if !ok || entry.session != request.SessionID || now.After(entry.expires) {
 			return CreateResult{}, ErrPreviewExpired
 		}
+		if entry.taskID != "" {
+			return CreateResult{}, ErrPreviewTarget
+		}
 		definition, draft = entry.definition, entry.draft || request.Draft
 	} else {
 		var err error
@@ -283,6 +315,11 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResu
 	issues, warnings := s.check(definition, now, draft)
 	if len(issues) > 0 {
 		return CreateResult{}, &ValidationError{Issues: issues}
+	}
+	if request.CopyOf != "" {
+		if _, err := s.opts.Store.Task(ctx, request.CopyOf); err != nil {
+			return CreateResult{}, notFound(err)
+		}
 	}
 
 	if !request.ConfirmDuplicate {
@@ -309,7 +346,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResu
 	snapshot := Capture(s.opts.Home, definition.Inputs, now)
 	task, err := s.opts.Store.Create(ctx, Creation{
 		Definition: definition, OwnerID: request.OwnerID, SessionID: request.SessionID,
-		OperationKey: request.OperationKey, Draft: draft,
+		OperationKey: request.OperationKey, Draft: draft, CopyOf: request.CopyOf,
 	}, now, s.opts.LateGrace, snapshot)
 	if err != nil {
 		var field *FieldError
@@ -641,8 +678,13 @@ func describeSteps(steps []Step) string {
 		switch step.Type {
 		case "ha_service":
 			text := step.Service + " on " + strings.Join(step.Targets, ", ")
-			for name, value := range step.Parameters {
-				text += fmt.Sprintf(" %s=%v%s", name, value, step.Units[name])
+			names := make([]string, 0, len(step.Parameters))
+			for name := range step.Parameters {
+				names = append(names, name)
+			}
+			slices.Sort(names)
+			for _, name := range names {
+				text += fmt.Sprintf(" %s=%v%s", name, step.Parameters[name], step.Units[name])
 			}
 			if step.Condition != nil {
 				text += " if " + describeCondition(*step.Condition)

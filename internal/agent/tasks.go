@@ -23,7 +23,8 @@ Ask only about genuinely ambiguous intent, such as which of several matching lig
 The top-level condition is a task gate: when it is false the occurrence is suppressed and is not counted as a run. A condition on a step is checked inside a run that already counts. For "turn X off if it is on", add X as an input and gate on it. Use explicit light.turn_on or light.turn_off, never a toggle.
 For repeating work use an interval trigger ("every") or a calendar trigger (local "time", optional "days", and the user's IANA "time_zone"); for "when X changes" use ha_state_changed with from or to. Recurring and event tasks need an explicit stop: ask how long or how many times if the user did not say, or use {"never":true} only when the user asked for an indefinite automation. Remember that a run limit counts only occurrences that pass the gate. Use choose for "if A do this, else if B do that", and the trigger condition when steps depend on which trigger fired. For thermostats use climate.set_temperature with "parameters" and state the unit in "units".
 After creating a task, report its name, when it runs, its stop rule, and its monitoring link. If create_task reports possible_duplicate, tell the user that a matching task already exists and ask before creating a copy with confirm_duplicate.
-Use list_tasks and get_task to find tasks and report outcomes. Cancel or activate only the task the user identified.`
+Use list_tasks and get_task to find tasks and report outcomes. Cancel or activate only the task the user identified.
+To change a task ("move it to 8 a.m.", "stop after five more runs"), get_task for its definition and revision, edit the definition, call preview_task with task_id, then revise_task with the preview_token. A run limit counts runs admitted under every revision, so "five more" means admitted_runs + 5. Admitted runs that have not started keep their revision; pass replace_queued only if the user wants them replaced. A completed or cancelled task cannot be revised: copy it instead. To copy a task ("the same for the living room"), preview the edited definition without task_id and call create_task with copy_of. To show what a task would do right now without running it, call preview_task with dry_run, and task_id for a saved task.`
 
 type turnKey struct{}
 
@@ -87,20 +88,37 @@ func taskTools(service *tasks.Service) []tool {
 		{
 			definition: toolDefinition{
 				name:        "preview_task",
-				description: "Validate a task definition without saving it. Returns field-level errors, warnings, a summary, the next occurrence, current input values, and a preview_token for create_task. Never runs an action.",
-				schema:      schema(`{"type":"object","properties":{"definition":` + definitionSchema + `,"draft":{"type":"boolean","description":"Save disabled for later activation"}},"required":["definition"],"additionalProperties":false}`),
+				description: "Validate a task definition without saving it. Returns field-level errors, warnings, a summary, the next occurrence, current input values, and a preview_token for create_task, or for revise_task when task_id is given. With dry_run it also reports what a run would do now, from current state, without calling any service. Never runs an action.",
+				schema:      schema(`{"type":"object","properties":{"definition":` + definitionSchema + `,"task_id":{"type":"string","description":"Preview the definition as the next revision of this task. Omit the definition to preview the task as it is."},"draft":{"type":"boolean","description":"Save disabled for later activation"},"dry_run":{"type":"boolean"},"trigger_id":{"type":"string","description":"The trigger a dry run simulates; defaults to the first"}},"additionalProperties":false}`),
 			},
 			source: "Native · Tasks",
 			run: func(ctx context.Context, args map[string]any) (string, error) {
 				t, _ := turnFrom(ctx)
+				taskID, _ := args["task_id"].(string)
 				raw, err := definitionArg(args)
-				if err != nil {
+				if err != nil && (taskID == "" || args["definition"] != nil) {
 					return "", err
 				}
-				result := service.Preview(ctx, raw, t.session, boolArg(args, "draft"))
+				var result tasks.PreviewResult
+				if taskID != "" {
+					result = service.PreviewRevision(ctx, taskID, raw, t.session)
+				} else {
+					result = service.Preview(ctx, raw, t.session, boolArg(args, "draft"))
+				}
+				if boolArg(args, "dry_run") && result.Definition != nil {
+					trigger, _ := args["trigger_id"].(string)
+					dry, err := service.DryRun(*result.Definition, trigger)
+					if err != nil {
+						return taskError(err)
+					}
+					result.DryRun = &dry
+				}
 				output, err := compact(result)
 				if err == nil && len(output) > maxTaskOutput {
 					result.Definition, result.Inputs = nil, nil
+					if result.DryRun != nil {
+						result.DryRun.Inputs = nil
+					}
 					output, err = compact(struct {
 						tasks.PreviewResult
 						Truncated bool `json:"truncated"`
@@ -113,7 +131,7 @@ func taskTools(service *tasks.Service) []tool {
 			definition: toolDefinition{
 				name:        "create_task",
 				description: "Save a task. Pass the preview_token from a successful preview_task, or a definition. Returns the task ID, state, when it runs, its stop rule, and its monitoring link.",
-				schema:      schema(`{"type":"object","properties":{"preview_token":{"type":"string"},"definition":` + definitionSchema + `,"draft":{"type":"boolean"},"confirm_duplicate":{"type":"boolean","description":"Create even though this session made an identical task recently. Only after the user confirms."}},"additionalProperties":false}`),
+				schema:      schema(`{"type":"object","properties":{"preview_token":{"type":"string"},"definition":` + definitionSchema + `,"draft":{"type":"boolean"},"copy_of":{"type":"string","description":"The task ID this task copies, recorded as provenance"},"confirm_duplicate":{"type":"boolean","description":"Create even though this session made an identical task recently. Only after the user confirms."}},"additionalProperties":false}`),
 			},
 			source:   "Native · Tasks",
 			mutating: true,
@@ -127,6 +145,7 @@ func taskTools(service *tasks.Service) []tool {
 					OwnerID: t.owner, SessionID: t.session, OperationKey: operationKey(t, "create_task", args),
 				}
 				request.PreviewToken, _ = args["preview_token"].(string)
+				request.CopyOf, _ = args["copy_of"].(string)
 				if request.PreviewToken == "" {
 					raw, err := definitionArg(args)
 					if err != nil {
@@ -139,10 +158,58 @@ func taskTools(service *tasks.Service) []tool {
 					return taskError(err)
 				}
 				note := fmt.Sprintf("created task %q (%s)", result.Task.Name, result.Task.ID)
+				if request.CopyOf != "" {
+					note += " as a copy of " + request.CopyOf
+				}
 				if result.Duplicate {
 					note = ""
 				}
 				return compact(taskResult(result, note))
+			},
+		},
+		{
+			definition: toolDefinition{
+				name:        "revise_task",
+				description: "Save a new revision of a task. Pass the preview_token from preview_task with task_id, or a definition with expected_revision from get_task. The change applies to future occurrences; admitted runs keep their revision unless replace_queued is set. Returns what changed.",
+				schema:      schema(`{"type":"object","properties":{"task_id":{"type":"string"},"preview_token":{"type":"string"},"definition":` + definitionSchema + `,"expected_revision":{"type":"integer","minimum":1},"replace_queued":{"type":"boolean","description":"Cancel admitted runs that have not started. Only when the user asks."},"note":{"type":"string","description":"A short reason for the change, in the user's words"}},"required":["task_id"],"additionalProperties":false}`),
+			},
+			source:   "Native · Tasks",
+			mutating: true,
+			run: func(ctx context.Context, args map[string]any) (string, error) {
+				t, ok := turnFrom(ctx)
+				if !ok {
+					return "", errors.New("Tasks can only be revised from an agent session.")
+				}
+				request := tasks.ReviseRequest{
+					ExpectedRevision: intArg(args, "expected_revision"), ReplaceQueued: boolArg(args, "replace_queued"),
+					OwnerID: t.owner, SessionID: t.session, OperationKey: operationKey(t, "revise_task", args),
+				}
+				request.TaskID, _ = args["task_id"].(string)
+				request.PreviewToken, _ = args["preview_token"].(string)
+				request.Note, _ = args["note"].(string)
+				if request.PreviewToken == "" {
+					raw, err := definitionArg(args)
+					if err != nil {
+						return "", errors.New("Pass a preview_token or a definition with expected_revision.")
+					}
+					request.Definition = raw
+				}
+				result, err := service.Revise(ctx, request)
+				if err != nil {
+					return taskError(err)
+				}
+				output := taskResult(result.CreateResult, fmt.Sprintf("revised task %q (%s) to revision %d", result.Task.Name, result.Task.ID, result.Task.Revision))
+				output["changes"] = result.Changes
+				if result.PinnedRuns > 0 {
+					output["pinned_runs"] = result.PinnedRuns
+				}
+				if result.ReplacedRuns > 0 {
+					output["replaced_runs"] = result.ReplacedRuns
+				}
+				if result.Replayed {
+					delete(output, "note")
+				}
+				return compact(output)
 			},
 		},
 		{
@@ -269,7 +336,12 @@ func taskResult(result tasks.CreateResult, note string) map[string]any {
 // fix specific fields.
 func taskError(err error) (string, error) {
 	var validation *tasks.ValidationError
+	var conflict *tasks.RevisionConflictError
 	switch {
+	case errors.As(err, &conflict):
+		return "", fmt.Errorf("The task changed since it was read: it is now at revision %d. Call get_task, reapply the change, and preview again.", conflict.Current)
+	case errors.Is(err, tasks.ErrPreviewTarget):
+		return "", err
 	case errors.As(err, &validation):
 		output, _ := compact(map[string]any{"ok": false, "message": "The task definition is invalid. Fix these fields and preview again.", "errors": validation.Issues})
 		return output, errors.New("The task definition is invalid.")

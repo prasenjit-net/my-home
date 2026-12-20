@@ -37,6 +37,8 @@ func mountTasks(r chi.Router, service *tasks.Service) {
 		r.Get("/tasks/problems", routes.problems)
 		r.Get("/tasks/{id}", routes.get)
 		r.Get("/tasks/{id}/runs", routes.runs)
+		r.Get("/tasks/{id}/revisions", routes.revisions)
+		r.Get("/tasks/{id}/dry-run", routes.dryRun)
 		r.Get("/runs/{id}", routes.run)
 		r.Group(func(r chi.Router) {
 			r.Use(routes.origins.Handler)
@@ -100,6 +102,35 @@ func (t *taskRoutes) runs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"occurrences": detail.Occurrences})
+}
+
+type revisionItem struct {
+	tasks.RevisionView
+	CreatedBy string `json:"created_by"`
+}
+
+func (t *taskRoutes) revisions(w http.ResponseWriter, r *http.Request) {
+	views, err := t.service.Revisions(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	items := make([]revisionItem, 0, len(views))
+	for _, view := range views {
+		items = append(items, revisionItem{RevisionView: view, CreatedBy: createdBy(r, view.OwnerID)})
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"revisions": items})
+}
+
+// dryRun reports what a run would do now. It reads the state cache and calls
+// no service, so it is a GET.
+func (t *taskRoutes) dryRun(w http.ResponseWriter, r *http.Request) {
+	result, err := t.service.TaskDryRun(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("trigger"))
+	if err != nil {
+		taskError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, result)
 }
 
 func (t *taskRoutes) run(w http.ResponseWriter, r *http.Request) {

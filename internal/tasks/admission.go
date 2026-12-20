@@ -22,6 +22,8 @@ type Creation struct {
 	SessionID    string
 	OperationKey string
 	Draft        bool
+	// CopyOf records the task this one was copied from, if any.
+	CopyOf string
 }
 
 type Task struct {
@@ -87,14 +89,18 @@ func (s *Store) Create(ctx context.Context, request Creation, now time.Time, gra
 	}
 
 	id := rand.Text()
+	var copyOf any
+	if request.CopyOf != "" {
+		copyOf = request.CopyOf
+	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO tasks (id, state, current_revision, created_at, owner_id, created_as_draft, state_changed_at)
-		VALUES (?, 'draft', 1, ?, ?, ?, ?)`, id, timestamp(now), request.OwnerID, request.Draft, timestamp(now)); err != nil {
+		INSERT INTO tasks (id, state, current_revision, created_at, owner_id, created_as_draft, state_changed_at, copied_from)
+		VALUES (?, 'draft', 1, ?, ?, ?, ?, ?)`, id, timestamp(now), request.OwnerID, request.Draft, timestamp(now), copyOf); err != nil {
 		return Task{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key)
-		VALUES (?, 1, ?, ?, ?)`, id, string(definition), request.SessionID, request.OperationKey); err != nil {
+		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key, created_at, author_owner)
+		VALUES (?, 1, ?, ?, ?, ?, ?)`, id, string(definition), request.SessionID, request.OperationKey, timestamp(now), request.OwnerID); err != nil {
 		return Task{}, err
 	}
 	if !request.Draft {
@@ -148,8 +154,8 @@ func activate(ctx context.Context, tx *sql.Tx, id string, definition Definition,
 	for _, occurrence := range plan {
 		result, err := tx.ExecContext(ctx, `
 			INSERT INTO occurrences (task_id, revision, trigger_id, occurrence_key, due_at, expires_at, outcome)
-			VALUES (?, 1, ?, ?, ?, ?, 'planned')`, id, occurrence.TriggerID, occurrence.Key(),
-			timestamp(occurrence.DueAt), nullableTimestamp(occurrence.ExpiresAt))
+			SELECT id, current_revision, ?, ?, ?, ?, 'planned' FROM tasks WHERE id = ?`, occurrence.TriggerID, occurrence.Key(),
+			timestamp(occurrence.DueAt), nullableTimestamp(occurrence.ExpiresAt), id)
 		if err != nil {
 			return err
 		}
@@ -319,14 +325,14 @@ func (s *Store) AdmitEvent(ctx context.Context, event EventOccurrence, now time.
 func decide(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, grace time.Duration, snapshot Snapshot) (Admission, error) {
 	var result Admission
 	var taskID, triggerID, state, dueAt, rawDefinition string
-	var expiresAt, activated, cutoff sql.NullString
+	var expiresAt, cutoff sql.NullString
 	err := tx.QueryRowContext(ctx, `
-		SELECT o.task_id, o.trigger_id, o.outcome, t.state, o.due_at, o.expires_at, t.activated_at, t.cutoff_at,
+		SELECT o.task_id, o.trigger_id, o.outcome, t.state, o.due_at, o.expires_at, t.cutoff_at,
 			rev.definition, COALESCE(r.id, '')
 		FROM occurrences o JOIN tasks t ON t.id = o.task_id
 		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
 		LEFT JOIN runs r ON r.occurrence_id = o.id WHERE o.id = ?`, occurrenceID).
-		Scan(&taskID, &triggerID, &result.Outcome, &state, &dueAt, &expiresAt, &activated, &cutoff, &rawDefinition, &result.RunID)
+		Scan(&taskID, &triggerID, &result.Outcome, &state, &dueAt, &expiresAt, &cutoff, &rawDefinition, &result.RunID)
 	if err != nil || result.Outcome != "planned" {
 		return result, err
 	}
@@ -403,7 +409,7 @@ func decide(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, 
 		return Admission{}, err
 	}
 	if trigger.Type == "interval" || trigger.Type == "calendar" {
-		if err := planNext(ctx, tx, taskID, trigger, dueAt, activated, cutoff, now, grace); err != nil {
+		if err := planNext(ctx, tx, taskID, trigger, dueAt, cutoff, now, grace); err != nil {
 			return Admission{}, err
 		}
 	}
@@ -448,16 +454,19 @@ func overlapBlocked(ctx context.Context, tx *sql.Tx, taskID string, execution Ex
 
 // planNext advances a recurring trigger's cursor in the admission
 // transaction. After downtime it skips occurrences already beyond the grace
-// window instead of catching them up.
-func planNext(ctx context.Context, tx *sql.Tx, taskID string, trigger Trigger, dueAt string, activated, cutoff sql.NullString, now time.Time, grace time.Duration) error {
+// window instead of catching them up. The cadence continues from the decided
+// occurrence, so a trigger added by a revision keeps the cadence it started
+// with and an unchanged trigger keeps its original one.
+func planNext(ctx context.Context, tx *sql.Tx, taskID string, trigger Trigger, dueAt string, cutoff sql.NullString, now time.Time, grace time.Duration) error {
 	due, err := time.Parse(dbTime, dueAt)
 	if err != nil {
 		return err
 	}
-	activatedAt := due
-	if parsed := parseNullable(activated); parsed != nil {
-		activatedAt = *parsed
+	anchor := due
+	if every, err := time.ParseDuration(trigger.Every); err == nil && trigger.Type == "interval" {
+		anchor = due.Add(-every)
 	}
+	activatedAt := anchor
 	after := due
 	if earliest := now.Add(-trigger.grace(grace)).Add(-time.Nanosecond); earliest.After(after) {
 		after = earliest

@@ -388,6 +388,10 @@ func TestMigrationFromVersionThreeKeepsHistory(t *testing.T) {
 	if run, err := store.RunDetail(ctx, "r1"); err != nil || len(run.Attempts) != 1 {
 		t.Fatalf("run after migration = %+v, %v", run, err)
 	}
+	// Revision history is backfilled from the task's creation.
+	if history, err := store.Revisions(ctx, "old"); err != nil || len(history) != 1 || history[0].CreatedAt == nil || history[0].OwnerID != "o" {
+		t.Fatalf("revision history after migration = %+v, %v", history, err)
+	}
 	// The rebuilt table accepts the new outcomes and keeps its constraints.
 	if _, err := store.writer.ExecContext(ctx, `INSERT INTO occurrences (task_id, revision, trigger_id, occurrence_key, due_at, outcome, trigger_data)
 		VALUES ('old', 1, 'timer', 'e1', '2026-12-02T00:00:00.000000000Z', 'cooldown', '{"to":"on"}')`); err != nil {

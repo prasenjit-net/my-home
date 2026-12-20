@@ -117,10 +117,26 @@ func typedValue(input Input, entity EntityState) (any, string) {
 }
 
 // Allowlist restricts which services and entities tasks can use. Entity
-// patterns are exact IDs or domain.*.
+// patterns are exact IDs or domain.*. Notification patterns are exact notify
+// services or a prefix ending in *, such as notify.mobile_app_*.
 type Allowlist struct {
-	Actions  []string
-	Entities []string
+	Actions       []string
+	Entities      []string
+	Notifications []string
+}
+
+// NotificationAllowed reports whether a task may send problem notifications
+// through service.
+func (a Allowlist) NotificationAllowed(service string) bool {
+	for _, pattern := range a.Notifications {
+		if prefix, ok := strings.CutSuffix(pattern, "*"); ok && strings.HasPrefix(service, prefix) && strings.HasPrefix(prefix, "notify.") {
+			return true
+		}
+		if pattern == service {
+			return true
+		}
+	}
+	return false
 }
 
 func (a Allowlist) Check(service string, targets []string) error {

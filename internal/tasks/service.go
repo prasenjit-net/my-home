@@ -35,6 +35,12 @@ type EntityLister interface {
 	Entities() []HomeEntity
 }
 
+// ServiceLister is implemented by Home adapters that can list the services
+// Home Assistant offers, by domain.
+type ServiceLister interface {
+	Services(ctx context.Context) (map[string][]string, error)
+}
+
 type ServiceOptions struct {
 	Store     *Store
 	Runtime   *Runtime
@@ -63,6 +69,8 @@ type preview struct {
 	// taskID and revision are set for a preview of a revision.
 	taskID   string
 	revision int
+	// template records the template a definition was instantiated from.
+	template *TemplateUse
 }
 
 func NewService(opts ServiceOptions) (*Service, error) {
@@ -118,6 +126,8 @@ type PreviewResult struct {
 	RevisionOf *RevisionTarget `json:"revision_of,omitempty"`
 	Changes    []string        `json:"changes,omitempty"`
 	DryRun     *DryRunResult   `json:"dry_run,omitempty"`
+	// Template names the template and values the definition came from.
+	Template *TemplateUse `json:"template,omitempty"`
 }
 
 // RevisionTarget identifies the task revision a revision preview replaces.
@@ -142,6 +152,9 @@ func (s *Service) checkTriggers(definition Definition, now time.Time, draft bool
 	var warnings []string
 	if err := s.opts.Allow.CheckDefinition(definition); err != nil {
 		issues = append(issues, Issue{Path: "actions", Message: err.Error()})
+	}
+	if notice := definition.OnProblem; notice != nil && !s.opts.Allow.NotificationAllowed(notice.Service) {
+		issues = append(issues, Issue{Path: "on_problem.service", Message: notice.Service + " is not in tasks.allowed_notifications; allowed: " + strings.Join(s.opts.Allow.Notifications, ", ")})
 	}
 	synced := s.opts.Home.Synced()
 	var walk func(string, []Step)
@@ -225,6 +238,7 @@ func (s *Service) Preview(ctx context.Context, raw []byte, sessionID string, dra
 	}
 	now := s.now()
 	issues, warnings := s.check(definition, now, draft)
+	issues, warnings = s.checkNotify(ctx, definition, issues, warnings)
 	result := PreviewResult{
 		OK: len(issues) == 0, Errors: issues, Warnings: warnings, Definition: &definition, Draft: draft,
 	}
@@ -298,6 +312,7 @@ type CreateResult struct {
 func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResult, error) {
 	now := s.now()
 	var definition Definition
+	var origin *TemplateUse
 	draft := request.Draft
 	if request.PreviewToken != "" {
 		s.mu.Lock()
@@ -309,7 +324,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResu
 		if entry.taskID != "" {
 			return CreateResult{}, ErrPreviewTarget
 		}
-		definition, draft = entry.definition, entry.draft || request.Draft
+		definition, draft, origin = entry.definition, entry.draft || request.Draft, entry.template
 	} else {
 		var err error
 		if definition, err = ParseDefinition(request.Definition); err != nil {
@@ -350,7 +365,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (CreateResu
 	snapshot := Capture(s.opts.Home, definition.Inputs, now)
 	task, err := s.opts.Store.Create(ctx, Creation{
 		Definition: definition, OwnerID: request.OwnerID, SessionID: request.SessionID,
-		OperationKey: request.OperationKey, Draft: draft, CopyOf: request.CopyOf,
+		OperationKey: request.OperationKey, Draft: draft, CopyOf: request.CopyOf, Template: origin,
 	}, now, s.opts.LateGrace, snapshot)
 	if err != nil {
 		var field *FieldError
@@ -448,6 +463,10 @@ type TaskDetail struct {
 	Stop        string           `json:"stop"`
 	Summary     string           `json:"summary"`
 	Occurrences []OccurrenceView `json:"occurrences"`
+	// Template is the template the current revision was instantiated from.
+	Template *TemplateUse `json:"template,omitempty"`
+	// Notifications are the task's recent problem notifications.
+	Notifications []Notice `json:"notifications"`
 }
 
 func (s *Service) Get(ctx context.Context, id string, occurrences int) (TaskDetail, error) {
@@ -459,9 +478,18 @@ func (s *Service) Get(ctx context.Context, id string, occurrences int) (TaskDeta
 	if err != nil {
 		return TaskDetail{}, err
 	}
+	origin, err := s.opts.Store.RevisionTemplate(ctx, id, summary.Revision)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	notices, err := s.opts.Store.Notices(ctx, id, 20)
+	if err != nil {
+		return TaskDetail{}, err
+	}
 	return TaskDetail{
 		TaskSummary: summary, Definition: summary.Definition, Stop: summary.Definition.StopRule(summary.ActivatedAt).Describe(),
 		Summary: Summarize(summary.Definition, summary.NextDue, summary.State == "draft"), Occurrences: views,
+		Template: origin, Notifications: notices,
 	}, nil
 }
 
@@ -591,15 +619,24 @@ type Capabilities struct {
 	Steps           []string `json:"steps"`
 	AllowedActions  []string `json:"allowed_actions"`
 	AllowedEntities []string `json:"allowed_entities"`
-	Stop            string   `json:"stop"`
-	Execution       string   `json:"execution"`
-	LateGrace       string   `json:"default_late_grace"`
-	Limits          string   `json:"limits"`
+	// OnProblem describes problem notifications and the services allowed.
+	OnProblem            string   `json:"on_problem"`
+	AllowedNotifications []string `json:"allowed_notifications"`
+	NotifyServices       []string `json:"notify_services,omitempty"`
+	Templates            string   `json:"templates"`
+	Stop                 string   `json:"stop"`
+	Execution            string   `json:"execution"`
+	LateGrace            string   `json:"default_late_grace"`
+	Limits               string   `json:"limits"`
 }
 
-func (s *Service) Capabilities() Capabilities {
+func (s *Service) Capabilities(ctx context.Context) Capabilities {
 	return Capabilities{
-		SchemaVersion: SchemaVersion,
+		OnProblem:            `"on_problem": {"service":"notify.<name>"} sends one Home Assistant notification when a run fails, partly completes, or is uncertain, an occurrence is missed, or the task is blocked. It is outside the steps and run budget, is never retried, and further problems within an hour are recorded but not sent`,
+		AllowedNotifications: s.opts.Allow.Notifications,
+		NotifyServices:       s.allowedNotifyServices(ctx),
+		Templates:            "list_task_templates lists reusable definitions with typed parameters; preview_task with template instantiates one",
+		SchemaVersion:        SchemaVersion,
 		Triggers: []string{
 			`immediate: {"id","type":"immediate"} runs once on activation`,
 			`timed_once: {"id","type":"timed_once","at":RFC3339 timestamp} or {"after":Go duration like "20m"}; optional "late_grace"`,

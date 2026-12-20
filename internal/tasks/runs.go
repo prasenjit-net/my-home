@@ -189,6 +189,9 @@ func (s *Store) Recover(ctx context.Context, bootID string, now time.Time) ([]st
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if err := recoverNotices(ctx, tx, now); err != nil {
+		return nil, err
+	}
 	return ids, tx.Commit()
 }
 
@@ -278,6 +281,9 @@ func (s *Store) Finish(ctx context.Context, runID, state, outcome string, snapsh
 		return err
 	}
 	if err := requireChanged(result); err != nil {
+		return err
+	}
+	if err := queueRunNotice(ctx, tx, runID, state, outcome, now); err != nil {
 		return err
 	}
 	if err := finishDraining(ctx, tx, now); err != nil {
@@ -382,13 +388,28 @@ func (s *Store) ResumeRun(ctx context.Context, runID, bootID string, now time.Ti
 // Block stops a task from admitting or starting work until it is revised or
 // resumed after a recheck.
 func (s *Store) Block(ctx context.Context, taskID, reason string, now time.Time) error {
-	result, err := s.writer.ExecContext(ctx, `
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `
 		UPDATE tasks SET state = 'blocked', state_reason = ?, state_changed_at = ?
 		WHERE id = ? AND state IN ('active', 'paused', 'draining')`, reason, timestamp(now), taskID)
 	if err != nil {
 		return err
 	}
-	return requireChanged(result)
+	if err := requireChanged(result); err != nil {
+		return err
+	}
+	var revision int
+	if err := tx.QueryRowContext(ctx, `SELECT current_revision FROM tasks WHERE id = ?`, taskID).Scan(&revision); err != nil {
+		return err
+	}
+	if err := queueNotice(ctx, tx, taskID, revision, "blocked", "blocked:"+taskID+":"+timestamp(now), reason, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // stepKey is a step ID, with the repeat iterations it runs in.

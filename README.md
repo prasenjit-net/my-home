@@ -80,7 +80,9 @@ Ask the Agent to change a task (“move it to 8 a.m.,” “stop after five more
 
 A task's steps can wait, such as “turn the light off, then back on 10 minutes later” or “once the door closes, turn off the light, giving up after an hour,” and can repeat a sequence a fixed number of times. A waiting run is saved, so a restart continues the wait from its original deadline and never repeats an action that already ran. The **Tasks** entry in the navigation shows a count of failed, partial, uncertain, missed, and blocked outcomes until you acknowledge them.
 
-Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`. Anyone who can reach the server can create tasks through the Agent, so keep my-home on a trusted network. [Task system design](TASK_SYSTEM_DESIGN.md)
+Ask the Agent to alert you when a task has a problem (“and tell my phone if it fails”). It adds a Home Assistant `notify` service, which sends one notification per problem, at most hourly per task. A failed notification is recorded on the task page and is not retried. Templates are reusable tasks with typed parameters. my-home ships two: turn a light off after a delay, and turn a light off every night. Ask the Agent to use one, or to save a task as a new template (“save that as a template for any light”). Each template change saves a new version, and a task records the template version and values it was created from.
+
+Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`, and notify only through `tasks.allowed_notifications` (by default `notify.persistent_notification` and `notify.mobile_app_*`). Anyone who can reach the server can create tasks through the Agent, so keep my-home on a trusted network. [Task system design](TASK_SYSTEM_DESIGN.md)
 
 Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a local test server instead of `https://api.openai.com/v1`.
 

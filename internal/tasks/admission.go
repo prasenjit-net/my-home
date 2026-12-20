@@ -24,6 +24,8 @@ type Creation struct {
 	Draft        bool
 	// CopyOf records the task this one was copied from, if any.
 	CopyOf string
+	// Template records the template the definition was instantiated from.
+	Template *TemplateUse
 }
 
 type Task struct {
@@ -98,9 +100,15 @@ func (s *Store) Create(ctx context.Context, request Creation, now time.Time, gra
 		VALUES (?, 'draft', 1, ?, ?, ?, ?, ?)`, id, timestamp(now), request.OwnerID, request.Draft, timestamp(now), copyOf); err != nil {
 		return Task{}, err
 	}
+	templateID, templateVersion, templateParameters, err := request.Template.columns()
+	if err != nil {
+		return Task{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key, created_at, author_owner)
-		VALUES (?, 1, ?, ?, ?, ?, ?)`, id, string(definition), request.SessionID, request.OperationKey, timestamp(now), request.OwnerID); err != nil {
+		INSERT INTO task_revisions (task_id, revision, definition, author_session, operation_key, created_at, author_owner,
+			template_id, template_version, template_parameters)
+		VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`, id, string(definition), request.SessionID, request.OperationKey, timestamp(now), request.OwnerID,
+		templateID, templateVersion, templateParameters); err != nil {
 		return Task{}, err
 	}
 	if !request.Draft {
@@ -326,13 +334,14 @@ func decide(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, 
 	var result Admission
 	var taskID, triggerID, state, dueAt, rawDefinition string
 	var expiresAt, cutoff sql.NullString
+	var revision int
 	err := tx.QueryRowContext(ctx, `
 		SELECT o.task_id, o.trigger_id, o.outcome, t.state, o.due_at, o.expires_at, t.cutoff_at,
-			rev.definition, COALESCE(r.id, '')
+			rev.definition, COALESCE(r.id, ''), o.revision
 		FROM occurrences o JOIN tasks t ON t.id = o.task_id
 		JOIN task_revisions rev ON rev.task_id = o.task_id AND rev.revision = o.revision
 		LEFT JOIN runs r ON r.occurrence_id = o.id WHERE o.id = ?`, occurrenceID).
-		Scan(&taskID, &triggerID, &result.Outcome, &state, &dueAt, &expiresAt, &cutoff, &rawDefinition, &result.RunID)
+		Scan(&taskID, &triggerID, &result.Outcome, &state, &dueAt, &expiresAt, &cutoff, &rawDefinition, &result.RunID, &revision)
 	if err != nil || result.Outcome != "planned" {
 		return result, err
 	}
@@ -395,6 +404,12 @@ func decide(ctx context.Context, tx *sql.Tx, occurrenceID int64, now time.Time, 
 	if _, err := tx.ExecContext(ctx, `UPDATE occurrences SET outcome = ?, snapshot = ?, decided_at = ? WHERE id = ?`,
 		result.Outcome, evidence, timestamp(now), occurrenceID); err != nil {
 		return Admission{}, err
+	}
+	if result.Outcome == "missed" {
+		detail := fmt.Sprintf("trigger %s was due at %s, past its late grace window", triggerID, dueAt)
+		if err := queueNotice(ctx, tx, taskID, revision, "missed", fmt.Sprintf("occurrence:%d", occurrenceID), detail, now); err != nil {
+			return Admission{}, err
+		}
 	}
 	if result.RunID != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO runs (id, occurrence_id, state) VALUES (?, ?, 'queued')`,

@@ -76,11 +76,14 @@ func (a *App) Start(ctx context.Context) error {
 		a.home.Run(homeCtx)
 	}()
 	home := &homeAdapter{client: a.home}
-	allow := tasks.Allowlist{Actions: a.cfg.Tasks.AllowedActions, Entities: a.cfg.Tasks.AllowedEntities}
+	allow := tasks.Allowlist{
+		Actions: a.cfg.Tasks.AllowedActions, Entities: a.cfg.Tasks.AllowedEntities,
+		Notifications: a.cfg.Tasks.AllowedNotifications,
+	}
 	runtime, err := tasks.NewRuntime(tasks.RuntimeOptions{
 		Store: store, Home: home, Allow: allow, Now: a.options.Now,
 		LateGrace: a.cfg.Tasks.LateGrace, Drain: a.cfg.Tasks.ShutdownDrain, Settle: 2 * time.Second,
-		Logger: a.logger.With("component", "tasks"),
+		AppURL: strings.TrimSuffix(a.cfg.App.URL, "/"), Logger: a.logger.With("component", "tasks"),
 	})
 	var service *tasks.Service
 	if err == nil {

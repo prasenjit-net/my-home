@@ -442,7 +442,7 @@ func TestPreviewChecksRecurringAndClimateTasks(t *testing.T) {
 		!strings.Contains(preview.Summary, "climate.set_temperature on climate.office temperature=70°F") {
 		t.Fatalf("fixed preview = %+v", preview)
 	}
-	if !strings.Contains(strings.Join(service.Capabilities().Triggers, " "), "ha_state_changed") {
+	if !strings.Contains(strings.Join(service.Capabilities(t.Context()).Triggers, " "), "ha_state_changed") {
 		t.Fatal("capabilities omit event triggers")
 	}
 }

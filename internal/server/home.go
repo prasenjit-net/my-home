@@ -32,6 +32,10 @@ func (h *homeAdapter) Entity(entityID string) (tasks.EntityState, bool) {
 
 func (h *homeAdapter) Synced() bool { return h.client.Synced() }
 
+func (h *homeAdapter) Services(ctx context.Context) (map[string][]string, error) {
+	return h.client.Services(ctx)
+}
+
 func (h *homeAdapter) TemperatureUnit() string { return h.client.TemperatureUnit() }
 
 // SubscribeStates bridges the client's live state changes to the runtime. The
@@ -100,7 +104,10 @@ func (h *homeAdapter) CallService(ctx context.Context, service string, targets [
 	for key, value := range data {
 		payload[key] = value
 	}
-	payload["entity_id"] = targets
+	// Notify services take no targets, and reject an entity_id field.
+	if len(targets) > 0 {
+		payload["entity_id"] = targets
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	err := h.client.CallService(ctx, domain, name, payload)

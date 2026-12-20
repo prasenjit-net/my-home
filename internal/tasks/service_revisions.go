@@ -42,6 +42,7 @@ func (s *Service) PreviewRevision(ctx context.Context, taskID string, raw []byte
 	now := s.now()
 	kept := unchangedTriggers(summary.Definition, definition)
 	issues, warnings := s.checkTriggers(definition, now, summary.State == "draft", kept)
+	issues, warnings = s.checkNotify(ctx, definition, issues, warnings)
 	queued, err := s.opts.Store.QueuedRuns(ctx, taskID)
 	if err != nil {
 		return PreviewResult{Errors: []Issue{{Path: "task_id", Message: err.Error()}}}
@@ -136,6 +137,7 @@ func (s *Service) Revise(ctx context.Context, request ReviseRequest) (ReviseResu
 		return ReviseResult{}, notFound(err)
 	}
 	var definition Definition
+	var origin *TemplateUse
 	expected := request.ExpectedRevision
 	if request.PreviewToken != "" {
 		s.mu.Lock()
@@ -150,7 +152,7 @@ func (s *Service) Revise(ctx context.Context, request ReviseRequest) (ReviseResu
 		if expected != 0 && expected != entry.revision {
 			return ReviseResult{}, &RevisionConflictError{Current: current.Revision}
 		}
-		definition, expected = entry.definition, entry.revision
+		definition, expected, origin = entry.definition, entry.revision, entry.template
 	} else {
 		if expected < 1 {
 			return ReviseResult{}, &ValidationError{Issues: []Issue{{Path: "expected_revision", Message: "is required with a definition: pass the revision from get_task"}}}
@@ -170,6 +172,7 @@ func (s *Service) Revise(ctx context.Context, request ReviseRequest) (ReviseResu
 	outcome, err := s.opts.Store.Revise(ctx, Revision{
 		TaskID: request.TaskID, ExpectedRevision: expected, Definition: definition, OwnerID: request.OwnerID,
 		SessionID: request.SessionID, OperationKey: request.OperationKey, Note: request.Note, ReplaceQueued: request.ReplaceQueued,
+		Template: origin,
 	}, now, s.opts.LateGrace, Capture(s.opts.Home, definition.Inputs, now))
 	if err != nil {
 		var field *FieldError

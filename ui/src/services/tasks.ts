@@ -48,11 +48,53 @@ export interface Occurrence {
   run_outcome?: string
 }
 
+export interface TemplateUse {
+  id: string
+  version: number
+  parameters: Record<string, unknown>
+}
+
+export interface Notice {
+  id: number
+  revision: number
+  kind: string
+  detail?: string
+  service: string
+  state: string
+  error?: string
+  created_at: string
+  completed_at?: string
+}
+
+export interface TemplateParameter {
+  name: string
+  type: string
+  description?: string
+  default?: unknown
+  domain?: string
+  min?: unknown
+  max?: unknown
+  options?: string[]
+}
+
+export interface TaskTemplate {
+  id: string
+  version: number
+  name: string
+  description?: string
+  parameters: TemplateParameter[]
+  definition: Record<string, unknown>
+  builtin?: boolean
+  created_at: string
+}
+
 export interface TaskDetail extends TaskSummary {
   definition: Record<string, unknown>
   stop: string
   summary: string
   occurrences: Occurrence[]
+  template?: TemplateUse
+  notifications: Notice[]
 }
 
 export interface TraceEntry {
@@ -101,6 +143,7 @@ export interface RevisionEntry {
   changes: string[]
   definition: Record<string, unknown>
   admitted_runs: number
+  template?: TemplateUse
 }
 
 export interface PlannedCall {
@@ -159,6 +202,7 @@ export const tasksApi = {
     if (trigger) params.set('trigger', trigger)
     return handleResponse<DryRunResult>(await fetch(`${API_BASE}/tasks/${encodeURIComponent(id)}/dry-run?${params}`))
   },
+  templates: async () => handleResponse<{ templates: TaskTemplate[] }>(await fetch(`${API_BASE}/task-templates`)),
   problems: async () => handleResponse<ProblemCount>(await fetch(`${API_BASE}/tasks/problems`)),
   acknowledge: async () => { await post('/tasks/problems/acknowledge') },
   lifecycle: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'cancel' }) =>
@@ -178,8 +222,8 @@ export const problemOutcomes = new Set(['failed', 'partial', 'uncertain', 'misse
 export function outcomeTone(value?: string) {
   if (!value) return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
   if (problemOutcomes.has(value)) return 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
-  if (['succeeded', 'completed', 'active', 'admitted'].includes(value)) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-  if (['queued', 'running', 'waiting', 'draining', 'paused', 'draft', 'planned'].includes(value)) return 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
+  if (['succeeded', 'completed', 'active', 'admitted', 'sent'].includes(value)) return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+  if (['queued', 'running', 'waiting', 'draining', 'paused', 'draft', 'planned', 'pending', 'sending'].includes(value)) return 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
   return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
 }
 
@@ -198,4 +242,19 @@ export const outcomeLabels: Record<string, string> = {
   elapsed: 'elapsed',
   gate_recheck_false: 'skipped (gate recheck)',
   gate_recheck_indeterminate: 'skipped (gate unknown)',
+  suppressed: 'not sent (quiet hour)',
+  refused: 'refused (allowlist)',
+}
+
+export const noticeKinds: Record<string, string> = {
+  failed: 'A run failed',
+  partial: 'A run only partly completed',
+  uncertain: "A run's result is uncertain",
+  missed: 'An occurrence was missed',
+  blocked: 'The task was blocked',
+}
+
+export function describeTemplate(use: TemplateUse) {
+  const values = Object.entries(use.parameters ?? {}).map(([name, value]) => `${name}: ${String(value)}`).join(', ')
+  return `${use.id} v${use.version}${values ? ` (${values})` : ''}`
 }

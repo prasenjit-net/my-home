@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, FlaskConical, MessageSquare, Pause, Play } from 'lucide-react'
 import HomeAssistantHealth from '../components/HomeAssistantHealth'
 import OutcomeBadge from '../components/OutcomeBadge'
-import { formatTime, outcomeLabels, tasksApi, type Occurrence, type Snapshot, type TraceEntry } from '../services/tasks'
+import { describeTemplate, formatTime, noticeKinds, outcomeLabels, tasksApi, type Notice, type Occurrence, type Snapshot, type TraceEntry } from '../services/tasks'
 
 const card = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
 const button = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-300 px-3 text-sm font-semibold hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
@@ -119,6 +119,7 @@ function Revisions({ id, current }: { id: string; current: number }) {
                   <span className="ml-2 text-xs text-gray-600 dark:text-slate-400">{formatTime(entry.created_at)} by {entry.created_by} · {entry.admitted_runs} run(s)</span>
                 </summary>
                 {entry.note && <p className="mt-2 text-xs italic">“{entry.note}”</p>}
+                {entry.template && <p className="mt-2 text-xs text-gray-600 dark:text-slate-400">From template {describeTemplate(entry.template)}</p>}
                 <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-gray-700 dark:text-slate-300">
                   {entry.changes.map((change, index) => <li key={index}>{change}</li>)}
                 </ul>
@@ -175,6 +176,32 @@ function RunTrace({ id }: { id: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+function Notifications({ service, notices }: Readonly<{ service?: string; notices: Notice[] }>) {
+  if (!service && notices.length === 0) return null
+  return (
+    <section className={card} aria-labelledby="notifications-title">
+      <h2 id="notifications-title" className="text-sm font-semibold">Problem notifications</h2>
+      <p className="mt-1 text-xs text-gray-600 dark:text-slate-400">
+        {service ? <>Problems are sent to <code>{service}</code> once each, at most hourly, and never retried.</> : 'This revision sends no notifications.'}
+      </p>
+      {notices.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-600 dark:text-slate-400">No problems so far.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-gray-100 text-sm dark:divide-slate-800">
+          {notices.map((notice) => (
+            <li key={notice.id} className="flex flex-wrap items-center gap-3 py-2">
+              <span className="tabular-nums text-xs text-gray-600 dark:text-slate-400">{formatTime(notice.created_at)}</span>
+              <span>{noticeKinds[notice.kind] ?? notice.kind}{notice.detail && <span className="text-xs text-gray-600 dark:text-slate-300">: {notice.detail}</span>}</span>
+              <span className="ml-auto"><OutcomeBadge value={notice.state} /></span>
+              {notice.error && <p className="w-full text-xs text-red-700 dark:text-red-300">{notice.error}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -251,6 +278,7 @@ export default function TaskDetailPage() {
             {detail.state_reason && <span>{outcomeLabels[detail.state_reason] ?? detail.state_reason}</span>}
             <span>· revision {detail.revision} · created {formatTime(detail.created_at)} by {detail.created_by}</span>
             {detail.copied_from && <span>· copied from <Link className="font-semibold text-primary-700 hover:underline dark:text-primary-200" to={`/tasks/${detail.copied_from}`}>another task</Link></span>}
+            {detail.template && <span>· from template {describeTemplate(detail.template)}</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -284,6 +312,8 @@ export default function TaskDetailPage() {
           </ul>
         )}
       </section>
+
+      <Notifications service={(detail.definition.on_problem as { service?: string } | undefined)?.service} notices={detail.notifications ?? []} />
 
       {!terminal && <DryRun id={id} triggers={((detail.definition.triggers as { id: string }[] | undefined) ?? []).map((trigger) => trigger.id)} />}
 

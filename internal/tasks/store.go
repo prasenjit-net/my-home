@@ -59,6 +59,10 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		writer.Close()
 		return nil, err
 	}
+	if err := syncBuiltinTemplates(ctx, writer, time.Now()); err != nil {
+		writer.Close()
+		return nil, err
+	}
 	if _, err := writer.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
 		writer.Close()
 		return nil, fmt.Errorf("enable task database WAL: %w", err)

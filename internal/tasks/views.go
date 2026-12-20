@@ -88,7 +88,10 @@ type ProblemCount struct {
 	Blocked   int `json:"blocked"`
 }
 
-const summaryColumns = `
+// summaryQuery reads task summaries. Every filter is optional: an empty
+// task ID, state or cursor matches every task, and the cursor pages backwards
+// by creation time. It is one literal so no SQL is ever assembled at runtime.
+const summaryQuery = `SELECT
 	t.id, t.state, t.state_reason, t.current_revision, t.created_at, t.owner_id, t.activated_at, t.state_changed_at,
 	r.definition, r.author_session,
 	(SELECT MIN(o.due_at) FROM occurrences o WHERE o.task_id = t.id AND o.outcome = 'planned'),
@@ -99,7 +102,12 @@ const summaryColumns = `
 		FROM occurrences o LEFT JOIN runs x ON x.occurrence_id = o.id
 		WHERE o.task_id = t.id AND o.outcome NOT IN ('planned', 'after_stop')
 		AND (x.id IS NULL OR x.state NOT IN ('queued', 'running', 'interrupted'))
-		ORDER BY COALESCE(x.completed_at, o.decided_at) DESC LIMIT 1)`
+		ORDER BY COALESCE(x.completed_at, o.decided_at) DESC LIMIT 1)
+	FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision
+	WHERE (?1 = '' OR t.id = ?1)
+	AND (?2 = '' OR t.state = ?2)
+	AND (?3 = '' OR (t.created_at, t.id) < (SELECT created_at, id FROM tasks WHERE id = ?3))
+	ORDER BY t.created_at DESC, t.id DESC LIMIT ?4`
 
 type rowScanner interface {
 	Scan(...any) error
@@ -143,19 +151,12 @@ func scanSummary(row rowScanner) (TaskSummary, error) {
 }
 
 func (s *Store) TaskSummary(ctx context.Context, id string) (TaskSummary, error) {
-	row := s.reader.QueryRowContext(ctx, `SELECT `+summaryColumns+`
-		FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision
-		WHERE t.id = ?`, id)
+	if id == "" {
+		return TaskSummary{}, sql.ErrNoRows
+	}
+	row := s.reader.QueryRowContext(ctx, summaryQuery, id, "", "", 1)
 	return scanSummary(row)
 }
-
-// listTasksQuery filters by state and pages backwards by creation time; an
-// empty state or cursor matches every task.
-const listTasksQuery = `SELECT ` + summaryColumns + `
-	FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision = t.current_revision
-	WHERE (?1 = '' OR t.state = ?1)
-	AND (?2 = '' OR (t.created_at, t.id) < (SELECT created_at, id FROM tasks WHERE id = ?2))
-	ORDER BY t.created_at DESC, t.id DESC LIMIT ?3`
 
 func (s *Store) ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummary, bool, error) {
 	if filter.Limit < 1 || filter.Limit > 100 {
@@ -166,7 +167,7 @@ func (s *Store) ListTasks(ctx context.Context, filter TaskFilter) ([]TaskSummary
 	if filter.Problems {
 		fetch = 500
 	}
-	rows, err := s.reader.QueryContext(ctx, listTasksQuery, filter.State, filter.Before, fetch)
+	rows, err := s.reader.QueryContext(ctx, summaryQuery, "", filter.State, filter.Before, fetch)
 	if err != nil {
 		return nil, false, err
 	}

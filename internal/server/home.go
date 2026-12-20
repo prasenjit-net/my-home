@@ -32,6 +32,54 @@ func (h *homeAdapter) Entity(entityID string) (tasks.EntityState, bool) {
 
 func (h *homeAdapter) Synced() bool { return h.client.Synced() }
 
+func (h *homeAdapter) TemperatureUnit() string { return h.client.TemperatureUnit() }
+
+// SubscribeStates bridges the client's live state changes to the runtime. The
+// client never emits events for a resync, so a reconnect gap produces none.
+func (h *homeAdapter) SubscribeStates(buffer int) (<-chan tasks.StateEvent, func()) {
+	events, cancel := h.client.Subscribe(buffer)
+	out := make(chan tasks.StateEvent, buffer)
+	done := make(chan struct{})
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case <-done:
+				return
+			case event, ok := <-events:
+				if !ok {
+					return
+				}
+				if event.Type != "state_changed" {
+					continue
+				}
+				select {
+				case out <- tasks.StateEvent{
+					EntityID: event.EntityID, Old: entityState(event.OldState), New: entityState(event.NewState),
+					ContextID: event.ContextID, TimeFired: event.TimeFired,
+				}:
+				case <-done:
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return out, func() {
+		once.Do(func() {
+			close(done)
+			cancel()
+		})
+	}
+}
+
+func entityState(state *homeassistant.State) *tasks.EntityState {
+	if state == nil || state.State == "" {
+		return nil
+	}
+	return &tasks.EntityState{State: state.State, Attributes: state.Attributes, LastChanged: state.LastChanged, LastUpdated: state.LastUpdated}
+}
+
 func (h *homeAdapter) Entities() []tasks.HomeEntity {
 	states := h.client.States()
 	entities := make([]tasks.HomeEntity, 0, len(states))

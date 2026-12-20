@@ -78,12 +78,17 @@ func (s *Store) Claim(ctx context.Context, bootID string, now time.Time) (Run, e
 	if err := expireQueued(ctx, tx, now); err != nil {
 		return Run{}, err
 	}
+	// A task runs one run at a time; queued runs start in admission order.
 	var id string
 	err = tx.QueryRowContext(ctx, `
 		SELECT r.id FROM runs r JOIN occurrences o ON o.id = r.occurrence_id
 		JOIN tasks t ON t.id = o.task_id
 		WHERE r.state = 'queued' AND t.state IN ('active', 'draining')
-		ORDER BY o.due_at, o.id LIMIT 1`).Scan(&id)
+		AND NOT EXISTS (
+			SELECT 1 FROM occurrences o2 JOIN runs r2 ON r2.occurrence_id = o2.id
+			WHERE o2.task_id = t.id AND r2.state IN ('running', 'interrupted')
+		)
+		ORDER BY o.decided_at, o.id LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := tx.Commit(); err != nil {
 			return Run{}, err
@@ -156,6 +161,9 @@ func (s *Store) Recover(ctx context.Context, bootID string, now time.Time) ([]st
 }
 
 func expireQueued(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	if err := applyCutoffs(ctx, tx, now); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE runs SET state = 'expired', outcome = 'late_grace', completed_at = ?
 		WHERE state = 'queued' AND occurrence_id IN (

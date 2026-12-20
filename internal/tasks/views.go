@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -46,16 +45,18 @@ type TaskFilter struct {
 }
 
 type OccurrenceView struct {
-	ID         int64      `json:"id"`
-	TriggerID  string     `json:"trigger_id"`
-	DueAt      time.Time  `json:"due_at"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	Outcome    string     `json:"outcome"`
-	DecidedAt  *time.Time `json:"decided_at,omitempty"`
-	Snapshot   Snapshot   `json:"snapshot,omitempty"`
-	RunID      string     `json:"run_id,omitempty"`
-	RunState   string     `json:"run_state,omitempty"`
-	RunOutcome string     `json:"run_outcome,omitempty"`
+	ID        int64      `json:"id"`
+	TriggerID string     `json:"trigger_id"`
+	DueAt     time.Time  `json:"due_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Outcome   string     `json:"outcome"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	Snapshot  Snapshot   `json:"snapshot,omitempty"`
+	// TriggerData describes the event behind an ha_state_changed occurrence.
+	TriggerData json.RawMessage `json:"trigger_data,omitempty"`
+	RunID       string          `json:"run_id,omitempty"`
+	RunState    string          `json:"run_state,omitempty"`
+	RunOutcome  string          `json:"run_outcome,omitempty"`
 }
 
 type RunDetail struct {
@@ -125,7 +126,7 @@ func scanSummary(row rowScanner) (TaskSummary, error) {
 	for _, trigger := range task.Definition.Triggers {
 		task.Triggers = append(task.Triggers, DescribeTrigger(trigger))
 	}
-	stop := task.Definition.StopRule()
+	stop := task.Definition.StopRule(task.ActivatedAt)
 	task.RunLimit = stop.MaxRuns
 	task.Cutoff = stop.Until
 	if outcome, at, ok := strings.Cut(last.String, "|"); ok {
@@ -201,7 +202,7 @@ func (s *Store) Occurrences(ctx context.Context, taskID string, limit int) ([]Oc
 		limit = 100
 	}
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT o.id, o.trigger_id, o.due_at, o.expires_at, o.outcome, o.decided_at, o.snapshot,
+		SELECT o.id, o.trigger_id, o.due_at, o.expires_at, o.outcome, o.decided_at, o.snapshot, o.trigger_data,
 			COALESCE(r.id, ''), COALESCE(r.state, ''), COALESCE(r.outcome, '')
 		FROM occurrences o LEFT JOIN runs r ON r.occurrence_id = o.id
 		WHERE o.task_id = ? ORDER BY o.due_at DESC, o.id DESC LIMIT ?`, taskID, limit)
@@ -213,8 +214,8 @@ func (s *Store) Occurrences(ctx context.Context, taskID string, limit int) ([]Oc
 	for rows.Next() {
 		var view OccurrenceView
 		var due string
-		var expires, decided, snapshot sql.NullString
-		if err := rows.Scan(&view.ID, &view.TriggerID, &due, &expires, &view.Outcome, &decided, &snapshot,
+		var expires, decided, snapshot, triggerData sql.NullString
+		if err := rows.Scan(&view.ID, &view.TriggerID, &due, &expires, &view.Outcome, &decided, &snapshot, &triggerData,
 			&view.RunID, &view.RunState, &view.RunOutcome); err != nil {
 			return nil, err
 		}
@@ -224,6 +225,9 @@ func (s *Store) Occurrences(ctx context.Context, taskID string, limit int) ([]Oc
 		view.ExpiresAt, view.DecidedAt = parseNullable(expires), parseNullable(decided)
 		if snapshot.Valid {
 			_ = json.Unmarshal([]byte(snapshot.String), &view.Snapshot)
+		}
+		if triggerData.Valid {
+			view.TriggerData = json.RawMessage(triggerData.String)
 		}
 		views = append(views, view)
 	}
@@ -355,18 +359,4 @@ func (s *Store) RecentEquivalent(ctx context.Context, sessionID string, definiti
 	}
 	task, err := s.Task(ctx, id)
 	return task, key, err == nil, err
-}
-
-// DescribeTrigger summarizes a trigger for lists and agent replies.
-func DescribeTrigger(trigger Trigger) string {
-	switch trigger.Type {
-	case "immediate":
-		return "immediately"
-	case "timed_once":
-		if trigger.At != nil {
-			return "once at " + trigger.At.UTC().Format(time.RFC3339)
-		}
-		return "once, " + trigger.After + " after activation"
-	}
-	return fmt.Sprintf("%s trigger", trigger.Type)
 }

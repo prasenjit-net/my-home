@@ -130,8 +130,17 @@ func (s *Service) check(definition Definition, now time.Time, draft bool) ([]Iss
 					issues = append(issues, Issue{Path: fmt.Sprintf("%s.targets[%d]", field, j), Message: target + " was not found in Home Assistant"})
 				}
 			}
+			if step.Type == "ha_service" && len(step.Parameters) > 0 && synced {
+				if _, err := serviceData(s.opts.Home, step); err != nil {
+					issues = append(issues, Issue{Path: field + ".parameters", Message: err.Error()})
+				}
+			}
 			walk(field+".then", step.Then)
 			walk(field+".else", step.Else)
+			for k, choice := range step.Choices {
+				walk(fmt.Sprintf("%s.choices[%d].sequence", field, k), choice.Sequence)
+			}
+			walk(field+".default", step.Default)
 		}
 	}
 	walk("actions", definition.Actions)
@@ -156,6 +165,14 @@ func (s *Service) check(definition Definition, now time.Time, draft bool) ([]Iss
 			issues = append(issues, Issue{Path: fmt.Sprintf("triggers[%d].at", i), Message: "is already past its late grace window and would be missed"})
 		case now.After(*trigger.At):
 			warnings = append(warnings, fmt.Sprintf("triggers[%d].at is in the past; it will run late, within its grace window.", i))
+		}
+	}
+	if rule := definition.StopRule(nil); definition.Condition != nil && rule.MaxRuns != nil && !rule.Once {
+		warnings = append(warnings, fmt.Sprintf("Only occurrences that pass the task gate count toward the limit of %d runs. Move the check into a step condition if every trigger should count.", *rule.MaxRuns))
+	}
+	for _, trigger := range definition.Triggers {
+		if trigger.Type == "ha_state_changed" && trigger.Cooldown == "" && len(trigger.From) == 0 && len(trigger.To) == 0 {
+			warnings = append(warnings, fmt.Sprintf("Trigger %s fires on every state change of %s. Add from, to, or a cooldown if only some transitions should count.", trigger.ID, trigger.EntityID))
 		}
 	}
 	if definition.Condition != nil {
@@ -183,9 +200,11 @@ func (s *Service) Preview(ctx context.Context, raw []byte, sessionID string, dra
 	issues, warnings := s.check(definition, now, draft)
 	result := PreviewResult{
 		OK: len(issues) == 0, Errors: issues, Warnings: warnings, Definition: &definition, Draft: draft,
-		Stop: definition.StopRule().Describe(),
 	}
-	if !draft {
+	if draft {
+		result.Stop = definition.StopRule(nil).Describe()
+	} else {
+		result.Stop = definition.StopRule(&now).Describe()
 		if plan, err := PlanClock(definition, now, s.opts.LateGrace); err == nil && len(plan) > 0 {
 			result.NextOccurrence = &plan[0].DueAt
 		}
@@ -328,7 +347,7 @@ func (s *Service) createResult(ctx context.Context, id string, definition Defini
 	}
 	result := CreateResult{
 		Task: summary, Summary: Summarize(definition, summary.NextDue, draft || summary.State == "draft"),
-		Stop: definition.StopRule().Describe(), MonitoringPath: "/tasks/" + id,
+		Stop: definition.StopRule(summary.ActivatedAt).Describe(), MonitoringPath: "/tasks/" + id,
 	}
 	occurrences, err := s.opts.Store.Occurrences(ctx, id, 20)
 	if err != nil {
@@ -400,7 +419,7 @@ func (s *Service) Get(ctx context.Context, id string, occurrences int) (TaskDeta
 		return TaskDetail{}, err
 	}
 	return TaskDetail{
-		TaskSummary: summary, Definition: summary.Definition, Stop: summary.Definition.StopRule().Describe(),
+		TaskSummary: summary, Definition: summary.Definition, Stop: summary.Definition.StopRule(summary.ActivatedAt).Describe(),
 		Summary: Summarize(summary.Definition, summary.NextDue, summary.State == "draft"), Occurrences: views,
 	}, nil
 }
@@ -543,6 +562,9 @@ func (s *Service) Capabilities() Capabilities {
 		Triggers: []string{
 			`immediate: {"id","type":"immediate"} runs once on activation`,
 			`timed_once: {"id","type":"timed_once","at":RFC3339 timestamp} or {"after":Go duration like "20m"}; optional "late_grace"`,
+			`interval: {"id","type":"interval","every":"30m","start"?:RFC3339} fixed cadence from start, or from activation; optional "late_grace"`,
+			`calendar: {"id","type":"calendar","time":"07:00","days"?:["mon".."sun"],"time_zone":IANA zone} daily when days is omitted; a time skipped by daylight saving does not run that day`,
+			`ha_state_changed: {"id","type":"ha_state_changed","entity_id","from"?:state or [states],"to"?:state or [states],"cooldown"?:"5m"} only a change of the state value matches`,
 		},
 		Inputs: []string{
 			`ha_state: {"id","type":"ha_state","entity_id","value_type":"string|number|boolean","unit"?}`,
@@ -550,16 +572,18 @@ func (s *Service) Capabilities() Capabilities {
 		},
 		Conditions: []string{
 			`comparison: {"op":"eq|ne|lt|le|gt|ge","input","value"} (ordering needs a number input)`,
-			`{"op":"in","input","value":[...]}, {"op":"available","input"}`,
+			`{"op":"in","input","value":[...]}, {"op":"available","input"}, {"op":"trigger","value":trigger ID or [IDs]}`,
 			`groups: {"op":"all|any","conditions":[...]}, {"op":"not","conditions":[one]}`,
 		},
 		Steps: []string{
-			`ha_service: {"id","type":"ha_service","service":"light.turn_on|light.turn_off","targets":[entity IDs],"condition"?,"continue_on_error"?}`,
+			`ha_service: {"id","type":"ha_service","service":"light.turn_on|light.turn_off","targets":[light IDs],"condition"?,"continue_on_error"?}`,
+			`ha_service climate: {"id","type":"ha_service","service":"climate.set_temperature","targets":[climate IDs],"parameters":{"temperature":21} or {"target_temp_low","target_temp_high"}, "hvac_mode"?,"units"?:{"temperature":"°C|°F"}}`,
 			`if: {"id","type":"if","condition","then":[steps],"else"?:[steps]}`,
+			`choose: {"id","type":"choose","choices":[{"condition","sequence":[steps]}],"default"?:[steps]} runs the first matching choice`,
 		},
 		AllowedActions: s.opts.Allow.Actions, AllowedEntities: s.opts.Allow.Entities,
-		Stop:      "derived: once (every trigger is finite)",
-		Execution: `{"overlap":"single"} (default)`,
+		Stop:      `"stop": {"once":true} | {"never":true} | {"max_runs":N, "after_duration":"240h", "until":RFC3339 exclusive cutoff} (combine a limit and a cutoff); required for interval, calendar, and event triggers, and derived as once when every trigger is immediate or timed_once`,
+		Execution: `{"overlap":"single"} (default: suppress while work is outstanding) or {"overlap":"queued","max_queued":1-50}`,
 		LateGrace: s.opts.LateGrace.String(),
 		Limits:    "16 triggers, 32 inputs, 64 steps, nesting depth 12, 64 KiB",
 	}
@@ -575,6 +599,8 @@ func Summarize(definition Definition, next *time.Time, draft bool) string {
 	parts = append(parts, "Runs "+strings.Join(triggers, " or ")+".")
 	if draft {
 		parts = append(parts, "Saved as a draft: nothing is scheduled until it is activated.")
+	} else if next == nil && !definition.Finite() {
+		parts = append(parts, "Waits for its trigger.")
 	} else if next != nil {
 		parts = append(parts, "Next occurrence: "+next.UTC().Format(time.RFC3339)+".")
 	}
@@ -603,6 +629,8 @@ func describeCondition(condition Condition) string {
 		}
 	case "available":
 		return condition.Input + " is available"
+	case "trigger":
+		return "the trigger is " + string(condition.Value)
 	}
 	return fmt.Sprintf("%s %s %s", condition.Input, condition.Op, string(condition.Value))
 }
@@ -613,6 +641,9 @@ func describeSteps(steps []Step) string {
 		switch step.Type {
 		case "ha_service":
 			text := step.Service + " on " + strings.Join(step.Targets, ", ")
+			for name, value := range step.Parameters {
+				text += fmt.Sprintf(" %s=%v%s", name, value, step.Units[name])
+			}
 			if step.Condition != nil {
 				text += " if " + describeCondition(*step.Condition)
 			}
@@ -621,6 +652,16 @@ func describeSteps(steps []Step) string {
 			text := "if " + describeCondition(*step.Condition) + ": " + describeSteps(step.Then)
 			if len(step.Else) > 0 {
 				text += "; otherwise " + describeSteps(step.Else)
+			}
+			parts = append(parts, text)
+		case "choose":
+			var choices []string
+			for _, choice := range step.Choices {
+				choices = append(choices, "if "+describeCondition(*choice.Condition)+": "+describeSteps(choice.Sequence))
+			}
+			text := "the first of (" + strings.Join(choices, "; ") + ")"
+			if len(step.Default) > 0 {
+				text += ", otherwise " + describeSteps(step.Default)
 			}
 			parts = append(parts, text)
 		}

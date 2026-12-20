@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,6 +16,7 @@ import (
 const (
 	SchemaVersion    = 1
 	DefaultLateGrace = 15 * time.Minute
+	DefaultMaxQueued = 10
 	maxDefinition    = 64 << 10
 	maxDepth         = 12
 )
@@ -21,6 +24,11 @@ const (
 var (
 	identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	entityID   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z0-9_]+$`)
+	clockTime  = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	weekdays   = map[string]time.Weekday{
+		"sun": time.Sunday, "mon": time.Monday, "tue": time.Tuesday, "wed": time.Wednesday,
+		"thu": time.Thursday, "fri": time.Friday, "sat": time.Saturday,
+	}
 )
 
 type Definition struct {
@@ -31,11 +39,44 @@ type Definition struct {
 	Inputs        []Input    `json:"inputs,omitempty"`
 	Condition     *Condition `json:"condition,omitempty"`
 	Actions       []Step     `json:"actions"`
+	Stop          *Stop      `json:"stop,omitempty"`
 	Execution     Execution  `json:"execution"`
 }
 
 type Execution struct {
-	Overlap string `json:"overlap"`
+	Overlap   string `json:"overlap"`
+	MaxQueued int    `json:"max_queued,omitempty"`
+}
+
+// Stop decides when a task stops admitting work. A run limit and a cutoff can
+// be combined; the first one reached takes effect.
+type Stop struct {
+	Once          bool       `json:"once,omitempty"`
+	Never         bool       `json:"never,omitempty"`
+	MaxRuns       *int       `json:"max_runs,omitempty"`
+	AfterDuration string     `json:"after_duration,omitempty"`
+	Until         *time.Time `json:"until,omitempty"`
+}
+
+// StateMatch accepts one state or a list of states.
+type StateMatch []string
+
+func (m *StateMatch) UnmarshalJSON(data []byte) error {
+	var one string
+	if json.Unmarshal(data, &one) == nil {
+		*m = StateMatch{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err != nil {
+		return errors.New("must be a state string or a list of state strings")
+	}
+	*m = many
+	return nil
+}
+
+func (m StateMatch) matches(state string) bool {
+	return len(m) == 0 || slices.Contains(m, state)
 }
 
 type Trigger struct {
@@ -44,6 +85,30 @@ type Trigger struct {
 	At        *time.Time `json:"at,omitempty"`
 	After     string     `json:"after,omitempty"`
 	LateGrace *string    `json:"late_grace,omitempty"`
+	// interval
+	Every string     `json:"every,omitempty"`
+	Start *time.Time `json:"start,omitempty"`
+	// calendar
+	Time     string   `json:"time,omitempty"`
+	Days     []string `json:"days,omitempty"`
+	TimeZone string   `json:"time_zone,omitempty"`
+	// ha_state_changed
+	EntityID string     `json:"entity_id,omitempty"`
+	From     StateMatch `json:"from,omitempty"`
+	To       StateMatch `json:"to,omitempty"`
+	Cooldown string     `json:"cooldown,omitempty"`
+}
+
+// Finite triggers create a bounded number of occurrences.
+func (t Trigger) Finite() bool { return t.Type == "immediate" || t.Type == "timed_once" }
+
+func (t Trigger) grace(fallback time.Duration) time.Duration {
+	if t.LateGrace != nil {
+		if grace, err := time.ParseDuration(*t.LateGrace); err == nil {
+			return grace
+		}
+	}
+	return fallback
 }
 
 type Input struct {
@@ -62,16 +127,47 @@ type Condition struct {
 	Conditions []Condition     `json:"conditions,omitempty"`
 }
 
-type Step struct {
-	ID              string     `json:"id"`
-	Type            string     `json:"type"`
-	Condition       *Condition `json:"condition,omitempty"`
-	Service         string     `json:"service,omitempty"`
-	Targets         []string   `json:"targets,omitempty"`
-	ContinueOnError bool       `json:"continue_on_error,omitempty"`
-	Then            []Step     `json:"then,omitempty"`
-	Else            []Step     `json:"else,omitempty"`
+type Choice struct {
+	Condition *Condition `json:"condition"`
+	Sequence  []Step     `json:"sequence"`
 }
+
+type Step struct {
+	ID              string            `json:"id"`
+	Type            string            `json:"type"`
+	Condition       *Condition        `json:"condition,omitempty"`
+	Service         string            `json:"service,omitempty"`
+	Targets         []string          `json:"targets,omitempty"`
+	Parameters      map[string]any    `json:"parameters,omitempty"`
+	Units           map[string]string `json:"units,omitempty"`
+	ContinueOnError bool              `json:"continue_on_error,omitempty"`
+	Then            []Step            `json:"then,omitempty"`
+	Else            []Step            `json:"else,omitempty"`
+	Choices         []Choice          `json:"choices,omitempty"`
+	Default         []Step            `json:"default,omitempty"`
+}
+
+// children returns every nested sequence of a step.
+func (s Step) children() [][]Step {
+	nested := [][]Step{s.Then, s.Else, s.Default}
+	for _, choice := range s.Choices {
+		nested = append(nested, choice.Sequence)
+	}
+	return nested
+}
+
+// services lists the registered service steps and their typed parameters.
+var services = map[string]struct {
+	domain     string
+	parameters map[string]string // name → "number" or "string"
+	required   [][]string        // at least one group must be fully present
+}{
+	"light.turn_on":           {domain: "light"},
+	"light.turn_off":          {domain: "light"},
+	"climate.set_temperature": {domain: "climate", parameters: map[string]string{"temperature": "number", "target_temp_low": "number", "target_temp_high": "number", "hvac_mode": "string"}, required: [][]string{{"temperature"}, {"target_temp_low", "target_temp_high"}}},
+}
+
+var temperatureUnits = []string{"°C", "°F"}
 
 type FieldError struct {
 	Path    string
@@ -101,13 +197,30 @@ func ParseDefinition(data []byte) (Definition, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return Definition{}, invalid("definition", "must contain exactly one JSON object")
 	}
-	if definition.Execution.Overlap == "" {
-		definition.Execution.Overlap = "single"
-	}
+	definition.normalize()
 	if err := definition.Validate(); err != nil {
 		return Definition{}, err
 	}
 	return definition, nil
+}
+
+func (d *Definition) normalize() {
+	if d.Execution.Overlap == "" {
+		d.Execution.Overlap = "single"
+	}
+	if d.Execution.Overlap == "queued" && d.Execution.MaxQueued == 0 {
+		d.Execution.MaxQueued = DefaultMaxQueued
+	}
+}
+
+// Finite reports whether every trigger creates a bounded number of occurrences.
+func (d Definition) Finite() bool {
+	for _, trigger := range d.Triggers {
+		if !trigger.Finite() {
+			return false
+		}
+	}
+	return true
 }
 
 func (d Definition) Validate() error {
@@ -117,8 +230,17 @@ func (d Definition) Validate() error {
 	if strings.TrimSpace(d.Name) == "" {
 		return invalid("name", "is required")
 	}
-	if d.Execution.Overlap != "" && d.Execution.Overlap != "single" {
-		return invalid("execution.overlap", "must be single")
+	switch d.Execution.Overlap {
+	case "", "single":
+		if d.Execution.MaxQueued != 0 {
+			return invalid("execution.max_queued", "requires overlap queued")
+		}
+	case "queued":
+		if d.Execution.MaxQueued < 1 || d.Execution.MaxQueued > 50 {
+			return invalid("execution.max_queued", "must be between 1 and 50")
+		}
+	default:
+		return invalid("execution.overlap", "must be single or queued")
 	}
 	if len(d.Triggers) == 0 || len(d.Triggers) > 16 {
 		return invalid("triggers", "requires 1 to 16 triggers")
@@ -133,13 +255,16 @@ func (d Definition) Validate() error {
 			return err
 		}
 	}
+	if err := d.validateStop(); err != nil {
+		return err
+	}
 	if len(d.Inputs) > 32 {
 		return invalid("inputs", "allows at most 32 inputs")
 	}
-	inputs := make(map[string]Input)
+	scope := conditionScope{inputs: make(map[string]Input), triggers: seen}
 	for i, input := range d.Inputs {
 		path := fmt.Sprintf("inputs[%d]", i)
-		if _, ok := inputs[input.ID]; ok || !identifier.MatchString(input.ID) {
+		if _, ok := scope.inputs[input.ID]; ok || !identifier.MatchString(input.ID) {
 			return invalid(path+".id", "must be a unique lowercase identifier")
 		}
 		if !entityID.MatchString(input.EntityID) {
@@ -165,15 +290,48 @@ func (d Definition) Validate() error {
 		if input.Unit != "" && input.ValueType != "number" {
 			return invalid(path+".unit", "requires a number input")
 		}
-		inputs[input.ID] = input
+		scope.inputs[input.ID] = input
 	}
-	if err := validateCondition(d.Condition, "condition", inputs, 0); err != nil {
+	if err := validateCondition(d.Condition, "condition", scope, 0); err != nil {
 		return err
 	}
 	if len(d.Actions) == 0 {
 		return invalid("actions", "requires at least one step")
 	}
-	return validateSteps(d.Actions, "actions", inputs, make(map[string]bool), 0)
+	return validateSteps(d.Actions, "actions", scope, make(map[string]bool), 0)
+}
+
+func (d Definition) validateStop() error {
+	stop := d.Stop
+	if stop == nil {
+		if !d.Finite() {
+			return invalid("stop", "is required for interval, calendar, and event triggers: set never, once, max_runs, after_duration, or until")
+		}
+		return nil
+	}
+	limits := stop.MaxRuns != nil || stop.AfterDuration != "" || stop.Until != nil
+	switch {
+	case stop.Never && (stop.Once || limits):
+		return invalid("stop.never", "cannot be combined with another stop rule")
+	case stop.Once && stop.MaxRuns != nil:
+		return invalid("stop.once", "cannot be combined with max_runs")
+	case !stop.Never && !stop.Once && !limits:
+		return invalid("stop", "requires never, once, max_runs, after_duration, or until")
+	case stop.Never && d.Finite():
+		return invalid("stop.never", "applies only to recurring or event triggers")
+	}
+	if stop.MaxRuns != nil && (*stop.MaxRuns < 1 || *stop.MaxRuns > 10000) {
+		return invalid("stop.max_runs", "must be between 1 and 10000")
+	}
+	if stop.AfterDuration != "" {
+		if duration, err := time.ParseDuration(stop.AfterDuration); err != nil || duration <= 0 {
+			return invalid("stop.after_duration", "must be a positive duration such as 240h")
+		}
+	}
+	if stop.Until != nil && stop.Until.IsZero() {
+		return invalid("stop.until", "must be a nonzero timestamp")
+	}
+	return nil
 }
 
 func validateID(path, id string, seen map[string]bool) error {
@@ -184,13 +342,32 @@ func validateID(path, id string, seen map[string]bool) error {
 	return nil
 }
 
+func positiveDuration(path, value string) error {
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration <= 0 {
+		return invalid(path, "must be a positive duration")
+	}
+	return nil
+}
+
 func (t Trigger) validate(path string) error {
+	clockFields := t.At != nil || t.After != "" || t.Every != "" || t.Start != nil || t.Time != "" || len(t.Days) > 0 || t.TimeZone != ""
+	eventFields := t.EntityID != "" || len(t.From) > 0 || len(t.To) > 0 || t.Cooldown != ""
+	if t.LateGrace != nil {
+		grace, err := time.ParseDuration(*t.LateGrace)
+		if err != nil || grace < 0 {
+			return invalid(path+".late_grace", "must be a nonnegative duration")
+		}
+	}
 	switch t.Type {
 	case "immediate":
-		if t.At != nil || t.After != "" || t.LateGrace != nil {
-			return invalid(path, "immediate does not accept at, after, or late_grace")
+		if clockFields || eventFields || t.LateGrace != nil {
+			return invalid(path, "immediate accepts only id and type")
 		}
 	case "timed_once":
+		if eventFields || t.Every != "" || t.Start != nil || t.Time != "" || len(t.Days) > 0 || t.TimeZone != "" {
+			return invalid(path, "timed_once accepts at or after, and late_grace")
+		}
 		if (t.At == nil) == (t.After == "") {
 			return invalid(path, "requires exactly one of at or after")
 		}
@@ -198,24 +375,69 @@ func (t Trigger) validate(path string) error {
 			return invalid(path+".at", "must be a nonzero timestamp")
 		}
 		if t.After != "" {
-			delay, err := time.ParseDuration(t.After)
-			if err != nil || delay <= 0 {
-				return invalid(path+".after", "must be a positive duration")
+			if err := positiveDuration(path+".after", t.After); err != nil {
+				return err
 			}
 		}
-		if t.LateGrace != nil {
-			grace, err := time.ParseDuration(*t.LateGrace)
-			if err != nil || grace < 0 {
-				return invalid(path+".late_grace", "must be a nonnegative duration")
+	case "interval":
+		if eventFields || t.At != nil || t.After != "" || t.Time != "" || len(t.Days) > 0 || t.TimeZone != "" {
+			return invalid(path, "interval accepts every, start, and late_grace")
+		}
+		if err := positiveDuration(path+".every", t.Every); err != nil {
+			return err
+		}
+		if every, _ := time.ParseDuration(t.Every); every < time.Minute {
+			return invalid(path+".every", "must be at least 1m")
+		}
+		if t.Start != nil && t.Start.IsZero() {
+			return invalid(path+".start", "must be a nonzero timestamp")
+		}
+	case "calendar":
+		if eventFields || t.At != nil || t.After != "" || t.Every != "" || t.Start != nil {
+			return invalid(path, "calendar accepts time, days, time_zone, and late_grace")
+		}
+		if !clockTime.MatchString(t.Time) {
+			return invalid(path+".time", "must be a 24-hour local time such as 07:00")
+		}
+		if _, err := time.LoadLocation(t.TimeZone); err != nil || t.TimeZone == "" || t.TimeZone == "Local" {
+			return invalid(path+".time_zone", "must be an IANA time zone such as America/Los_Angeles")
+		}
+		days := make(map[string]bool)
+		for j, day := range t.Days {
+			if _, ok := weekdays[day]; !ok || days[day] {
+				return invalid(fmt.Sprintf("%s.days[%d]", path, j), "must be a unique day: mon, tue, wed, thu, fri, sat, or sun")
+			}
+			days[day] = true
+		}
+	case "ha_state_changed":
+		if clockFields || t.LateGrace != nil {
+			return invalid(path, "ha_state_changed accepts entity_id, from, to, and cooldown")
+		}
+		if !entityID.MatchString(t.EntityID) {
+			return invalid(path+".entity_id", "must be a Home Assistant entity ID")
+		}
+		for name, match := range map[string]StateMatch{"from": t.From, "to": t.To} {
+			if len(match) > 16 {
+				return invalid(path+"."+name, "allows at most 16 states")
+			}
+			for _, state := range match {
+				if strings.TrimSpace(state) == "" {
+					return invalid(path+"."+name, "states must be nonempty")
+				}
+			}
+		}
+		if t.Cooldown != "" {
+			if err := positiveDuration(path+".cooldown", t.Cooldown); err != nil {
+				return err
 			}
 		}
 	default:
-		return invalid(path+".type", "must be immediate or timed_once")
+		return invalid(path+".type", "must be immediate, timed_once, interval, calendar, or ha_state_changed")
 	}
 	return nil
 }
 
-func validateSteps(steps []Step, path string, inputs map[string]Input, seen map[string]bool, depth int) error {
+func validateSteps(steps []Step, path string, scope conditionScope, seen map[string]bool, depth int) error {
 	if depth >= maxDepth || len(steps)+len(seen) > 64 {
 		return invalid(path, "step nesting or count limit exceeded")
 	}
@@ -227,76 +449,177 @@ func validateSteps(steps []Step, path string, inputs map[string]Input, seen map[
 		if err := validateID(field+".id", step.ID, seen); err != nil {
 			return err
 		}
-		if err := validateCondition(step.Condition, field+".condition", inputs, 0); err != nil {
+		if err := validateCondition(step.Condition, field+".condition", scope, 0); err != nil {
 			return err
 		}
+		branching := len(step.Then) != 0 || len(step.Else) != 0 || len(step.Choices) != 0 || len(step.Default) != 0
+		service := step.Service != "" || len(step.Targets) != 0 || step.Parameters != nil || step.Units != nil
 		switch step.Type {
 		case "ha_service":
-			if step.Service != "light.turn_on" && step.Service != "light.turn_off" {
-				return invalid(field+".service", "must be light.turn_on or light.turn_off")
+			if branching {
+				return invalid(field, "ha_service does not accept then, else, choices, or default")
 			}
-			if len(step.Then) != 0 || len(step.Else) != 0 {
-				return invalid(field, "ha_service does not accept then or else")
-			}
-			if len(step.Targets) == 0 || len(step.Targets) > 16 {
-				return invalid(field+".targets", "requires 1 to 16 light entities")
-			}
-			targets := make(map[string]bool)
-			for j, target := range step.Targets {
-				if !strings.HasPrefix(target, "light.") || !entityID.MatchString(target) || targets[target] {
-					return invalid(fmt.Sprintf("%s.targets[%d]", field, j), "must be a unique light entity ID")
-				}
-				targets[target] = true
+			if err := validateService(step, field); err != nil {
+				return err
 			}
 		case "if":
 			if step.Condition == nil || len(step.Then) == 0 {
 				return invalid(field, "if requires a condition and at least one then step")
 			}
-			if step.Service != "" || len(step.Targets) != 0 || step.ContinueOnError {
-				return invalid(field, "if does not accept service, targets, or continue_on_error")
+			if service || step.ContinueOnError || len(step.Choices) != 0 || len(step.Default) != 0 {
+				return invalid(field, "if accepts condition, then, and else")
 			}
-			if err := validateSteps(step.Then, field+".then", inputs, seen, depth+1); err != nil {
+			if err := validateSteps(step.Then, field+".then", scope, seen, depth+1); err != nil {
 				return err
 			}
-			if len(step.Else) > 0 {
-				if err := validateSteps(step.Else, field+".else", inputs, seen, depth+1); err != nil {
+			if err := validateSteps(step.Else, field+".else", scope, seen, depth+1); err != nil {
+				return err
+			}
+		case "choose":
+			if step.Condition != nil || service || step.ContinueOnError || len(step.Then) != 0 || len(step.Else) != 0 {
+				return invalid(field, "choose accepts choices and default")
+			}
+			if len(step.Choices) == 0 || len(step.Choices) > 16 {
+				return invalid(field+".choices", "requires 1 to 16 choices")
+			}
+			for j, choice := range step.Choices {
+				choicePath := fmt.Sprintf("%s.choices[%d]", field, j)
+				if choice.Condition == nil || len(choice.Sequence) == 0 {
+					return invalid(choicePath, "requires a condition and at least one sequence step")
+				}
+				if err := validateCondition(choice.Condition, choicePath+".condition", scope, 0); err != nil {
+					return err
+				}
+				if err := validateSteps(choice.Sequence, choicePath+".sequence", scope, seen, depth+1); err != nil {
 					return err
 				}
 			}
+			if err := validateSteps(step.Default, field+".default", scope, seen, depth+1); err != nil {
+				return err
+			}
 		default:
-			return invalid(field+".type", "must be ha_service or if")
+			return invalid(field+".type", "must be ha_service, if, or choose")
 		}
 	}
 	return nil
 }
 
-// StopRule is the effective stop policy. Every v1 trigger set accepted so far
-// is finite, so the derived rule is once.
-type StopRule struct {
-	Once    bool       `json:"once,omitempty"`
-	MaxRuns *int       `json:"max_runs,omitempty"`
-	Until   *time.Time `json:"until,omitempty"`
+func validateService(step Step, field string) error {
+	spec, ok := services[step.Service]
+	if !ok {
+		return invalid(field+".service", "must be light.turn_on, light.turn_off, or climate.set_temperature")
+	}
+	if len(step.Targets) == 0 || len(step.Targets) > 16 {
+		return invalid(field+".targets", "requires 1 to 16 entities")
+	}
+	targets := make(map[string]bool)
+	for j, target := range step.Targets {
+		if !strings.HasPrefix(target, spec.domain+".") || !entityID.MatchString(target) || targets[target] {
+			return invalid(fmt.Sprintf("%s.targets[%d]", field, j), "must be a unique "+spec.domain+" entity ID")
+		}
+		targets[target] = true
+	}
+	if spec.parameters == nil {
+		if step.Parameters != nil || step.Units != nil {
+			return invalid(field+".parameters", step.Service+" does not accept parameters or units")
+		}
+		return nil
+	}
+	for name, value := range step.Parameters {
+		kindWanted, ok := spec.parameters[name]
+		if !ok {
+			return invalid(field+".parameters."+name, "is not a supported parameter of "+step.Service)
+		}
+		if got := kind(value); got != kindWanted {
+			return invalid(field+".parameters."+name, "must be a "+kindWanted)
+		}
+		if number, ok := value.(float64); ok && (math.Abs(number) > 1000) {
+			return invalid(field+".parameters."+name, "is out of range")
+		}
+	}
+	complete := false
+	for _, group := range spec.required {
+		all := true
+		for _, name := range group {
+			_, present := step.Parameters[name]
+			all = all && present
+		}
+		complete = complete || all
+	}
+	if !complete {
+		return invalid(field+".parameters", "requires temperature, or target_temp_low and target_temp_high")
+	}
+	for name, unit := range step.Units {
+		if spec.parameters[name] != "number" {
+			return invalid(field+".units."+name, "must name a numeric parameter")
+		}
+		if _, present := step.Parameters[name]; !present {
+			return invalid(field+".units."+name, "names a parameter that is not set")
+		}
+		if !slices.Contains(temperatureUnits, unit) {
+			return invalid(field+".units."+name, "must be °C or °F")
+		}
+	}
+	return nil
 }
 
-func (d Definition) StopRule() StopRule {
-	one := 1
-	return StopRule{Once: true, MaxRuns: &one}
+// StopRule is the effective stop policy.
+type StopRule struct {
+	Once    bool       `json:"once,omitempty"`
+	Never   bool       `json:"never,omitempty"`
+	MaxRuns *int       `json:"max_runs,omitempty"`
+	Until   *time.Time `json:"until,omitempty"`
+	// After is the elapsed limit when the task has not been activated yet.
+	After string `json:"after_duration,omitempty"`
+}
+
+// StopRule resolves the definition's stop policy. A finite trigger set with no
+// explicit rule stops once. Durations anchor at activation.
+func (d Definition) StopRule(activatedAt *time.Time) StopRule {
+	stop := d.Stop
+	if stop == nil {
+		stop = &Stop{Once: true}
+	}
+	rule := StopRule{Once: stop.Once, Never: stop.Never, MaxRuns: stop.MaxRuns, Until: stop.Until}
+	if rule.Once {
+		one := 1
+		rule.MaxRuns = &one
+	}
+	if stop.AfterDuration != "" {
+		duration, _ := time.ParseDuration(stop.AfterDuration)
+		if activatedAt == nil {
+			rule.After = stop.AfterDuration
+		} else if cutoff := activatedAt.Add(duration).UTC(); rule.Until == nil || cutoff.Before(*rule.Until) {
+			rule.Until = &cutoff
+		}
+	}
+	return rule
 }
 
 // Describe summarizes the stop rule for people.
 func (s StopRule) Describe() string {
 	if s.Once {
-		return "once: stops after the first admitted run"
+		text := "once: stops after the first admitted run"
+		if s.Until != nil {
+			text += ", or at " + s.Until.UTC().Format(time.RFC3339)
+		}
+		return text
+	}
+	if s.Never {
+		return "never stops on its own"
 	}
 	var parts []string
 	if s.MaxRuns != nil {
 		parts = append(parts, fmt.Sprintf("after %d admitted runs", *s.MaxRuns))
 	}
 	if s.Until != nil {
-		parts = append(parts, "before "+s.Until.UTC().Format(time.RFC3339))
+		parts = append(parts, "at "+s.Until.UTC().Format(time.RFC3339)+" (exclusive)")
 	}
-	if len(parts) == 0 {
-		return "never stops on its own"
+	if s.After != "" {
+		parts = append(parts, s.After+" after activation")
 	}
-	return "stops " + strings.Join(parts, " or ")
+	if len(parts) == 1 {
+		return "stops " + parts[0]
+	}
+	return "stops " + strings.Join(parts, " or ") + ", whichever comes first"
 }

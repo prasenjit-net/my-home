@@ -28,7 +28,29 @@ type Observation struct {
 	LastUpdated *time.Time `json:"last_updated,omitempty"`
 }
 
-func validateCondition(condition *Condition, path string, inputs map[string]Input, depth int) error {
+// TriggerKey holds the ID of the trigger that started a run in a snapshot. It
+// cannot collide with an input ID.
+const TriggerKey = "$trigger"
+
+type conditionScope struct {
+	inputs   map[string]Input
+	triggers map[string]bool
+}
+
+// WithTrigger returns a copy of a snapshot that records which trigger fired,
+// for trigger conditions.
+func WithTrigger(snapshot Snapshot, triggerID string) Snapshot {
+	copied := make(Snapshot, len(snapshot)+1)
+	for key, value := range snapshot {
+		copied[key] = value
+	}
+	if triggerID != "" {
+		copied[TriggerKey] = Observation{Available: true, Value: triggerID}
+	}
+	return copied
+}
+
+func validateCondition(condition *Condition, path string, scope conditionScope, depth int) error {
 	if condition == nil {
 		return nil
 	}
@@ -44,8 +66,25 @@ func validateCondition(condition *Condition, path string, inputs map[string]Inpu
 			return invalid(path+".conditions", "requires operands; not takes exactly one")
 		}
 		for i := range condition.Conditions {
-			if err := validateCondition(&condition.Conditions[i], fmt.Sprintf("%s.conditions[%d]", path, i), inputs, depth+1); err != nil {
+			if err := validateCondition(&condition.Conditions[i], fmt.Sprintf("%s.conditions[%d]", path, i), scope, depth+1); err != nil {
 				return err
+			}
+		}
+		return nil
+	case "trigger":
+		if condition.Input != "" || len(condition.Conditions) != 0 {
+			return invalid(path, "trigger accepts only value")
+		}
+		var ids []string
+		var one string
+		if json.Unmarshal(condition.Value, &one) == nil {
+			ids = []string{one}
+		} else if json.Unmarshal(condition.Value, &ids) != nil || len(ids) == 0 {
+			return invalid(path+".value", "must be a trigger ID or a list of trigger IDs")
+		}
+		for _, id := range ids {
+			if !scope.triggers[id] {
+				return invalid(path+".value", "must name declared triggers")
 			}
 		}
 		return nil
@@ -53,7 +92,7 @@ func validateCondition(condition *Condition, path string, inputs map[string]Inpu
 	default:
 		return invalid(path+".op", "unsupported condition operator")
 	}
-	input, ok := inputs[condition.Input]
+	input, ok := scope.inputs[condition.Input]
 	if !ok {
 		return invalid(path+".input", "must name a declared input")
 	}
@@ -135,6 +174,25 @@ func Evaluate(condition *Condition, snapshot Snapshot) Truth {
 		default:
 			return Indeterminate
 		}
+	}
+	if condition.Op == "trigger" {
+		fired, ok := snapshot[TriggerKey].Value.(string)
+		if !ok {
+			return Indeterminate
+		}
+		var ids []string
+		var one string
+		if json.Unmarshal(condition.Value, &one) == nil {
+			ids = []string{one}
+		} else if json.Unmarshal(condition.Value, &ids) != nil {
+			return Indeterminate
+		}
+		for _, id := range ids {
+			if id == fired {
+				return True
+			}
+		}
+		return False
 	}
 	value := snapshot[condition.Input]
 	if condition.Op == "available" {

@@ -161,11 +161,10 @@ func (a Allowlist) CheckDefinition(definition Definition) error {
 					return fmt.Errorf("step %s: %w", step.ID, err)
 				}
 			}
-			if err := walk(step.Then); err != nil {
-				return err
-			}
-			if err := walk(step.Else); err != nil {
-				return err
+			for _, nested := range step.children() {
+				if err := walk(nested); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

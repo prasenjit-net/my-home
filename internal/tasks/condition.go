@@ -1,0 +1,188 @@
+package tasks
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
+
+type Truth string
+
+const (
+	True          Truth = "true"
+	False         Truth = "false"
+	Indeterminate Truth = "indeterminate"
+)
+
+// Snapshot holds typed values observed by an adapter. A missing input or one
+// marked unavailable cannot satisfy an ordinary comparison.
+type Snapshot map[string]Observation
+
+type Observation struct {
+	Available bool `json:"available"`
+	Value     any  `json:"value"`
+}
+
+func validateCondition(condition *Condition, path string, inputs map[string]Input, depth int) error {
+	if condition == nil {
+		return nil
+	}
+	if depth >= maxDepth || len(condition.Conditions) > 32 {
+		return invalid(path, "condition nesting or group size limit exceeded")
+	}
+	switch condition.Op {
+	case "all", "any", "not":
+		if condition.Input != "" || condition.Value != nil {
+			return invalid(path, "group accepts only conditions")
+		}
+		if len(condition.Conditions) == 0 || (condition.Op == "not" && len(condition.Conditions) != 1) {
+			return invalid(path+".conditions", "requires operands; not takes exactly one")
+		}
+		for i := range condition.Conditions {
+			if err := validateCondition(&condition.Conditions[i], fmt.Sprintf("%s.conditions[%d]", path, i), inputs, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "available", "eq", "ne", "lt", "le", "gt", "ge", "in":
+	default:
+		return invalid(path+".op", "unsupported condition operator")
+	}
+	input, ok := inputs[condition.Input]
+	if !ok {
+		return invalid(path+".input", "must name a declared input")
+	}
+	if len(condition.Conditions) != 0 {
+		return invalid(path+".conditions", "only condition groups accept child conditions")
+	}
+	switch condition.Op {
+	case "available":
+		if condition.Value != nil {
+			return invalid(path+".value", "available takes no value")
+		}
+	case "in":
+		var values []any
+		if json.Unmarshal(condition.Value, &values) != nil || len(values) == 0 || len(values) > 64 {
+			return invalid(path+".value", "requires 1 to 64 values")
+		}
+		for _, value := range values {
+			if kind(value) != input.ValueType {
+				return invalid(path+".value", "each value must match the input type")
+			}
+		}
+	default:
+		if condition.Op != "eq" && condition.Op != "ne" && input.ValueType != "number" {
+			return invalid(path+".op", "ordering requires a numeric input")
+		}
+		var value any
+		if json.Unmarshal(condition.Value, &value) != nil || kind(value) != input.ValueType {
+			return invalid(path+".value", "must match the input type")
+		}
+	}
+	return nil
+}
+
+func kind(value any) string {
+	switch value := value.(type) {
+	case string:
+		return "string"
+	case float64:
+		if !math.IsNaN(value) && !math.IsInf(value, 0) {
+			return "number"
+		}
+	case bool:
+		return "boolean"
+	}
+	return ""
+}
+
+// Evaluate uses three-valued logic: an unknown operand is not negated into
+// true, but a definitive false in all or true in any still short-circuits.
+func Evaluate(condition *Condition, snapshot Snapshot) Truth {
+	if condition == nil {
+		return True
+	}
+	switch condition.Op {
+	case "all", "any":
+		decisive, other := False, True
+		if condition.Op == "any" {
+			decisive, other = True, False
+		}
+		for i := range condition.Conditions {
+			result := Evaluate(&condition.Conditions[i], snapshot)
+			if result == decisive {
+				return result
+			}
+			if result == Indeterminate {
+				other = Indeterminate
+			}
+		}
+		return other
+	case "not":
+		if len(condition.Conditions) != 1 {
+			return Indeterminate
+		}
+		switch Evaluate(&condition.Conditions[0], snapshot) {
+		case True:
+			return False
+		case False:
+			return True
+		default:
+			return Indeterminate
+		}
+	}
+	value := snapshot[condition.Input]
+	if condition.Op == "available" {
+		return truth(value.Available)
+	}
+	if !value.Available || kind(value.Value) == "" {
+		return Indeterminate
+	}
+	if condition.Op == "in" {
+		var choices []any
+		if json.Unmarshal(condition.Value, &choices) != nil || len(choices) == 0 ||
+			kind(choices[0]) != kind(value.Value) {
+			return Indeterminate
+		}
+		for _, choice := range choices {
+			if value.Value == choice {
+				return True
+			}
+		}
+		return False
+	}
+	var expected any
+	if json.Unmarshal(condition.Value, &expected) != nil || kind(expected) != kind(value.Value) {
+		return Indeterminate
+	}
+	switch condition.Op {
+	case "eq":
+		return truth(value.Value == expected)
+	case "ne":
+		return truth(value.Value != expected)
+	}
+	left, ok := value.Value.(float64)
+	right, numeric := expected.(float64)
+	if !ok || !numeric {
+		return Indeterminate
+	}
+	switch condition.Op {
+	case "lt":
+		return truth(left < right)
+	case "le":
+		return truth(left <= right)
+	case "gt":
+		return truth(left > right)
+	case "ge":
+		return truth(left >= right)
+	default:
+		return Indeterminate
+	}
+}
+
+func truth(value bool) Truth {
+	if value {
+		return True
+	}
+	return False
+}

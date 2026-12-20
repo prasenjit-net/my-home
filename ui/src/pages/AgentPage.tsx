@@ -116,7 +116,7 @@ export default function AgentPage() {
             <div className="rounded-xl bg-primary-50 p-2.5 text-primary-700 dark:bg-primary-900/40 dark:text-primary-200"><Bot aria-hidden="true" className="h-5 w-5" /></div>
             <div>
               <h2 className="text-sm font-semibold">{active ? 'Active session' : id && session.isPending ? 'Loading session…' : 'No active session'}</h2>
-              {setup.data && <p className="mt-0.5 text-xs text-gray-600 dark:text-slate-400">OpenAI · {setup.data.model}</p>}
+              {setup.data && <p className="mt-0.5 text-xs text-gray-600 dark:text-slate-400">{setup.data.provider} · {setup.data.model}</p>}
             </div>
           </div>
           {setup.data?.configured && (

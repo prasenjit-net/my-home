@@ -16,6 +16,17 @@ type Config struct {
 	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
 	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
 	Tasks   TasksConfig   `mapstructure:"tasks" yaml:"tasks"`
+	Agent   AgentConfig   `mapstructure:"agent" yaml:"agent"`
+}
+
+// AgentConfig chooses the model behind the Agent. API keys stay in the
+// environment: OPENAI_API_KEY or ANTHROPIC_API_KEY.
+type AgentConfig struct {
+	// Provider is openai or anthropic.
+	Provider string `mapstructure:"provider" yaml:"provider"`
+	// Model overrides OPENAI_MODEL or ANTHROPIC_MODEL, and the provider's
+	// default model, when set.
+	Model string `mapstructure:"model" yaml:"model"`
 }
 
 type AppConfig struct {
@@ -85,6 +96,7 @@ func Default() Config {
 			LateGrace:            15 * time.Minute,
 			ShutdownDrain:        10 * time.Second,
 		},
+		Agent: AgentConfig{Provider: "openai"},
 	}
 }
 
@@ -118,6 +130,8 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("tasks.allowed_notifications", defaults.Tasks.AllowedNotifications)
 	v.SetDefault("tasks.late_grace", defaults.Tasks.LateGrace)
 	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
+	v.SetDefault("agent.provider", defaults.Agent.Provider)
+	v.SetDefault("agent.model", defaults.Agent.Model)
 }
 
 func Load(v *viper.Viper) (Config, error) {
@@ -194,6 +208,12 @@ tasks:
   allowed_notifications: [notify.persistent_notification, "notify.mobile_app_*"]
   late_grace: 15m
   shutdown_drain: 10s
+
+agent:
+  # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY.
+  provider: openai
+  # Leave empty for OPENAI_MODEL or ANTHROPIC_MODEL, or the provider's default.
+  model: ""
 `
 
 const DefaultEnvExample = `APP_APP_ENV=development
@@ -208,5 +228,7 @@ HOME_ASSISTANT_URL=
 HOME_ASSISTANT_TOKEN=
 OPENAI_API_KEY=
 OPENAI_MODEL=
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=
 AGENT_MCP_SERVERS=[]
 `

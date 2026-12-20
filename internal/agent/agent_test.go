@@ -116,7 +116,7 @@ func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New("openai-test-key", "test-model", string(config), "my-home", "test-build", nil, quietLogger())
+	handler := New(Options{Key: "openai-test-key", Model: "test-model", MCPServers: string(config), AppName: "my-home", Version: "test-build", Logger: quietLogger()})
 	handler.agent.model.(*openAIModel).endpoint = openAI.URL
 	router := chi.NewRouter()
 	handler.Mount(router)
@@ -157,9 +157,9 @@ func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
 }
 
 func TestCloseSessionCancelsInFlightTurn(t *testing.T) {
-	handler := New("test-key", "", "", "my-home", "test", nil, quietLogger())
+	handler := New(Options{Key: "test-key", AppName: "my-home", Version: "test", Logger: quietLogger()})
 	started := make(chan struct{})
-	handler.agent.model = modelFunc(func(ctx context.Context, _ []conversationItem, _ []toolDefinition) (completion, error) {
+	handler.agent.model = modelFunc(func(ctx context.Context, _ []conversationItem, _ []toolDefinition, _ bool) (completion, error) {
 		close(started)
 		<-ctx.Done()
 		return completion{}, ctx.Err()
@@ -204,7 +204,7 @@ func TestOpenAIUnavailableModelError(t *testing.T) {
 			}, nil
 		})},
 	}
-	_, err := adapter.complete(t.Context(), []conversationItem{{userText: "Hi"}}, nil)
+	_, err := adapter.complete(t.Context(), []conversationItem{{userText: "Hi"}}, nil, true)
 	if err == nil || !strings.Contains(err.Error(), "model_not_found") {
 		t.Fatalf("expected a model availability error, got %v", err)
 	}
@@ -265,8 +265,8 @@ func testRequest(router http.Handler, cookie *http.Cookie, method, path, body st
 	return response
 }
 
-type modelFunc func(context.Context, []conversationItem, []toolDefinition) (completion, error)
+type modelFunc func(context.Context, []conversationItem, []toolDefinition, bool) (completion, error)
 
-func (f modelFunc) complete(ctx context.Context, items []conversationItem, tools []toolDefinition) (completion, error) {
-	return f(ctx, items, tools)
+func (f modelFunc) complete(ctx context.Context, items []conversationItem, tools []toolDefinition, useTools bool) (completion, error) {
+	return f(ctx, items, tools, useTools)
 }

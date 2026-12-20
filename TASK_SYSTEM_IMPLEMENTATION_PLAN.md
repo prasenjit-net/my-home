@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 0 · Design and delivery plan | `tasks/00-design` | `main` | **Done** |
 | 1 · Definitions and planning rules | `tasks/01-definitions` | `tasks/00-design` | **Done** |
-| 2 · Durable store and admission | `tasks/02-storage` | `tasks/01-definitions` | Pending |
+| 2 · Durable store and admission | `tasks/02-storage` | `tasks/01-definitions` | **Done** |
 | 3 · Shared Home Assistant client and worker | `tasks/03-runtime` | `tasks/02-storage` | Pending |
 | 4 · Agent authoring and monitoring | `tasks/04-first-slice` | `tasks/03-runtime` | Pending |
 | 5 · Recurring and event-driven tasks | `tasks/05-recurrence` | `tasks/04-first-slice` | Pending |
@@ -57,3 +57,4 @@ Record commands and results here as each phase is completed. Run all tests appli
 
 - Phase 0 · Parsed the revised YAML example with Ruby YAML and verified Markdown whitespace and the PR bases.
 - Phase 1 · `go test -race ./internal/tasks`, `go vet ./internal/tasks`, and `make test` passed.
+- Phase 2 · `make test`, `make lint`, and `go test -race ./internal/tasks ./internal/config` passed. Cross-compiled the task tests for Linux ARM64 with `CGO_ENABLED=0`. SQLite tests cover reopening the database, refusing a newer schema, deduplicating authoring and admission, preserving the once budget on suppression, cancellation, and recovering runs with or without a recorded step attempt.

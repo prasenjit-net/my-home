@@ -18,3 +18,10 @@ logging:
 
 ui:
   devProxyURL: http://localhost:5173
+
+tasks:
+  database_path: data/my-home.db
+  allowed_actions: [light.turn_on, light.turn_off, climate.set_temperature]
+  allowed_entities: ["light.*", "climate.*"]
+  late_grace: 15m
+  shutdown_drain: 10s

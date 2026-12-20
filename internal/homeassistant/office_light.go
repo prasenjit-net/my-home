@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
-	"time"
 )
 
 const officeDeskLight = "light.office_desk_light"
@@ -18,53 +16,29 @@ func (h *Handler) ToggleOfficeDeskLight(w http.ResponseWriter, r *http.Request) 
 		toggleError(w, http.StatusForbidden, "Open the Light Events page on the same server to control the light.")
 		return
 	}
-	if h.setupError != "" {
-		toggleError(w, http.StatusServiceUnavailable, h.setupError)
+	if h.client.setupError != "" {
+		toggleError(w, http.StatusServiceUnavailable, h.client.setupError)
 		return
 	}
 
-	// The validated WebSocket URL ends in /api/websocket. Use the same API base for the REST action.
-	endpoint := h.endpoint.JoinPath("..", "services", "light", "toggle")
-	if endpoint.Scheme == "wss" {
-		endpoint.Scheme = "https"
-	} else {
-		endpoint.Scheme = "http"
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-	defer cancel()
-	body := strings.NewReader(`{"entity_id":"` + officeDeskLight + `"}`)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), body)
-	if err != nil {
-		h.logger.Warn("could not prepare home assistant light toggle", "error", err)
-		toggleError(w, http.StatusBadGateway, "Could not prepare the Home Assistant toggle.")
-		return
-	}
-	request.Header.Set("Authorization", "Bearer "+h.accessToken)
-	request.Header.Set("Content-Type", "application/json")
-
-	response, err := h.client.Do(request)
-	if err != nil {
-		h.logger.Warn("home assistant light toggle failed", "error", err)
-		if errors.Is(err, context.DeadlineExceeded) {
-			toggleError(w, http.StatusGatewayTimeout, "The toggle timed out. Check the light before trying again.")
-			return
-		}
-		toggleError(w, http.StatusBadGateway, "Could not confirm the toggle. Check the light before trying again.")
-		return
-	}
-	defer response.Body.Close()
-	if response.StatusCode >= 200 && response.StatusCode < 300 {
+	err := h.client.CallService(r.Context(), "light", "toggle", map[string]any{"entity_id": officeDeskLight})
+	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-
-	h.logger.Warn("home assistant rejected light toggle", "status", response.StatusCode)
-	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+	h.logger.Warn("home assistant light toggle failed", "error", err)
+	var callErr *CallError
+	errors.As(err, &callErr)
+	switch {
+	case callErr != nil && (callErr.Status == http.StatusUnauthorized || callErr.Status == http.StatusForbidden):
 		toggleError(w, http.StatusBadGateway, "Home Assistant denied the toggle. Check that the token can control the office desk light.")
-		return
+	case callErr != nil && callErr.Status != 0:
+		toggleError(w, http.StatusBadGateway, "Home Assistant could not toggle the office desk light. Check that the entity is available.")
+	case errors.Is(err, context.DeadlineExceeded):
+		toggleError(w, http.StatusGatewayTimeout, "The toggle timed out. Check the light before trying again.")
+	default:
+		toggleError(w, http.StatusBadGateway, "Could not confirm the toggle. Check the light before trying again.")
 	}
-	toggleError(w, http.StatusBadGateway, "Home Assistant could not toggle the office desk light. Check that the entity is available.")
 }
 
 func toggleError(w http.ResponseWriter, status int, message string) {

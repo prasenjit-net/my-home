@@ -16,12 +16,20 @@ import (
 	"github.com/prasenjit-net/my-home/internal/voice"
 )
 
-func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info) http.Handler {
+// Dependencies are long-lived components built once by server.App.
+type Dependencies struct {
+	Home *homeassistant.Client
+}
+
+func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps Dependencies) http.Handler {
+	if deps.Home == nil {
+		deps.Home = homeassistant.NewClient("", "", logger)
+	}
 	r := chi.NewRouter()
 	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), logger)
 	r.Get("/voice/status", voiceHandler.Status)
 	r.Get("/voice/turn", voiceHandler.Turn)
-	homeAssistant := homeassistant.New(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger)
+	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
 	r.Get("/home-assistant/light-events", homeAssistant.Stream)
 	r.Post("/home-assistant/office-desk-light/toggle", homeAssistant.ToggleOfficeDeskLight)

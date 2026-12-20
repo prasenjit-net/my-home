@@ -1,0 +1,348 @@
+// Package hatest provides a fake Home Assistant server with the WebSocket
+// subscription, get_states, and REST service calls used by my-home.
+package hatest
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+const Token = "fake-home-assistant-token"
+
+// Call is a service call received through the REST API.
+type Call struct {
+	Domain  string
+	Service string
+	Data    map[string]any
+}
+
+type Server struct {
+	*httptest.Server
+	t testing.TB
+
+	mu            sync.Mutex
+	serviceStatus int
+	serviceDelay  time.Duration
+	holdStates    bool
+	states        map[string]state
+	clock         time.Time
+	calls         []Call
+	conns         map[*websocket.Conn]int
+	connections   int
+	release       chan struct{}
+	changed       chan struct{}
+}
+
+type state struct {
+	EntityID    string         `json:"entity_id"`
+	State       string         `json:"state"`
+	Attributes  map[string]any `json:"attributes"`
+	LastChanged string         `json:"last_changed"`
+	LastUpdated string         `json:"last_updated"`
+}
+
+func New(t testing.TB) *Server {
+	s := &Server{
+		t: t, states: make(map[string]state), conns: make(map[*websocket.Conn]int),
+		clock: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), release: make(chan struct{}), changed: make(chan struct{}),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/websocket", s.websocket)
+	mux.HandleFunc("POST /api/services/{domain}/{service}", s.service)
+	s.Server = httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+// The caller holds s.mu.
+func (s *Server) tick() string {
+	s.clock = s.clock.Add(time.Millisecond)
+	return s.clock.Format(time.RFC3339Nano)
+}
+
+// The caller holds s.mu.
+func (s *Server) notifyLocked() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+// SetState changes an entity and sends state_changed to every connection.
+func (s *Server) SetState(entityID, value string, attributes map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setLocked(entityID, value, attributes)
+}
+
+// The caller holds s.mu.
+func (s *Server) setLocked(entityID, value string, attributes map[string]any) {
+	old, existed := s.states[entityID]
+	now := s.tick()
+	next := state{EntityID: entityID, State: value, Attributes: maps.Clone(attributes), LastChanged: now, LastUpdated: now}
+	if next.Attributes == nil {
+		next.Attributes = map[string]any{}
+	}
+	if existed && old.State == value {
+		next.LastChanged = old.LastChanged
+	}
+	s.states[entityID] = next
+	event := map[string]any{
+		"event_type": "state_changed", "time_fired": now,
+		"context": map[string]string{"id": "ctx-" + now},
+		"data":    map[string]any{"entity_id": entityID, "old_state": nil, "new_state": next},
+	}
+	if existed {
+		event["data"].(map[string]any)["old_state"] = old
+	}
+	for conn, id := range s.conns {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = wsjson.Write(ctx, conn, map[string]any{"id": id, "type": "event", "event": event})
+		cancel()
+	}
+}
+
+// SetStateQuietly changes an entity without sending an event, as if the
+// change happened while the client was disconnected.
+func (s *Server) SetStateQuietly(entityID, value string, attributes map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conns := s.conns
+	s.conns = map[*websocket.Conn]int{}
+	s.setLocked(entityID, value, attributes)
+	s.conns = conns
+}
+
+// State returns the current value of an entity.
+func (s *Server) State(entityID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.states[entityID].State
+}
+
+func (s *Server) Calls() []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Call(nil), s.calls...)
+}
+
+// Connections counts successful subscriptions since the server started.
+func (s *Server) Connections() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connections
+}
+
+// Drop closes every open WebSocket connection.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for conn := range s.conns {
+		_ = conn.CloseNow()
+	}
+	s.conns = map[*websocket.Conn]int{}
+}
+
+func (s *Server) ReleaseStates() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.release)
+	s.release = make(chan struct{})
+	s.holdStates = false
+}
+
+// WaitConnections waits until at least n subscriptions have been accepted.
+func (s *Server) WaitConnections(ctx context.Context, n int) bool {
+	for {
+		s.mu.Lock()
+		done, changed := s.connections >= n, s.changed
+		s.mu.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-changed:
+		}
+	}
+}
+
+// WaitCalls waits until at least n service calls have been received.
+func (s *Server) WaitCalls(ctx context.Context, n int) bool {
+	for {
+		s.mu.Lock()
+		done, changed := len(s.calls) >= n, s.changed
+		s.mu.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-changed:
+		}
+	}
+}
+
+func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(1 << 20)
+	ctx := r.Context()
+	if wsjson.Write(ctx, conn, map[string]string{"type": "auth_required"}) != nil {
+		return
+	}
+	var auth map[string]string
+	if wsjson.Read(ctx, conn, &auth) != nil {
+		return
+	}
+	if auth["type"] != "auth" || auth["access_token"] != Token {
+		_ = wsjson.Write(ctx, conn, map[string]string{"type": "auth_invalid"})
+		return
+	}
+	if wsjson.Write(ctx, conn, map[string]string{"type": "auth_ok"}) != nil {
+		return
+	}
+	for {
+		var message struct {
+			ID        int    `json:"id"`
+			Type      string `json:"type"`
+			EventType string `json:"event_type"`
+		}
+		if wsjson.Read(ctx, conn, &message) != nil {
+			s.mu.Lock()
+			delete(s.conns, conn)
+			s.mu.Unlock()
+			return
+		}
+		switch message.Type {
+		case "subscribe_events":
+			s.mu.Lock()
+			success := message.EventType == "state_changed"
+			if success {
+				s.conns[conn] = message.ID
+				s.connections++
+				s.notifyLocked()
+			}
+			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": success})
+			s.mu.Unlock()
+		case "get_states":
+			s.mu.Lock()
+			hold, release := s.holdStates, s.release
+			s.mu.Unlock()
+			if hold {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return
+				}
+			}
+			s.mu.Lock()
+			states := make([]state, 0, len(s.states))
+			for _, value := range s.states {
+				states = append(states, value)
+			}
+			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": true, "result": states})
+			s.mu.Unlock()
+		}
+	}
+}
+
+func (s *Server) service(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var data map[string]any
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err := json.Unmarshal(body, &data); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	call := Call{Domain: r.PathValue("domain"), Service: r.PathValue("service"), Data: data}
+	s.mu.Lock()
+	delay := s.serviceDelay
+	s.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, call)
+	s.notifyLocked()
+	if s.serviceStatus != 0 && s.serviceStatus != http.StatusOK {
+		http.Error(w, "refused", s.serviceStatus)
+		return
+	}
+	if call.Domain == "light" {
+		for _, target := range targets(data["entity_id"]) {
+			current := s.states[target]
+			next := current.State
+			switch call.Service {
+			case "turn_on":
+				next = "on"
+			case "turn_off":
+				next = "off"
+			case "toggle":
+				next = map[bool]string{true: "off", false: "on"}[current.State == "on"]
+			}
+			s.setLocked(target, next, current.Attributes)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, "[]")
+}
+
+func targets(value any) []string {
+	switch value := value.(type) {
+	case string:
+		return strings.Split(value, ",")
+	case []any:
+		var ids []string
+		for _, item := range value {
+			if id, ok := item.(string); ok {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	return nil
+}
+
+// SetServiceStatus sets the HTTP status returned to service calls. Zero means 200.
+func (s *Server) SetServiceStatus(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.serviceStatus = status
+}
+
+// SetServiceDelay holds each service call before it is answered.
+func (s *Server) SetServiceDelay(delay time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.serviceDelay = delay
+}
+
+// HoldStates delays get_states results until ReleaseStates is called.
+func (s *Server) HoldStates() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.holdStates = true
+}

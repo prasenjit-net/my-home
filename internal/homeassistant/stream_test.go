@@ -2,7 +2,6 @@ package homeassistant
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,7 +12,11 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/prasenjit-net/my-home/internal/homeassistant/hatest"
 )
+
+func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestWebsocketEndpoint(t *testing.T) {
 	for _, tc := range []struct {
@@ -37,74 +40,42 @@ func TestWebsocketEndpoint(t *testing.T) {
 	}
 }
 
-func TestLightStreamFiltersHomeAssistantEvents(t *testing.T) {
-	const token = "test-long-lived-token"
-	const timestamp = "2026-12-16T22:00:00.123456+00:00"
-	upstreamClosed := make(chan struct{})
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/websocket" {
-			t.Errorf("unexpected Home Assistant URL: %s", r.URL.Path)
-		}
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			t.Errorf("accept Home Assistant socket: %v", err)
-			return
-		}
-		defer conn.CloseNow()
-		defer close(upstreamClosed)
+// startClient runs a client against the fake until the test ends.
+func startClient(t *testing.T, fake *hatest.Server) *Client {
+	t.Helper()
+	client := NewClient(fake.URL, hatest.Token, quietLogger())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		client.Run(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return client
+}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		if err := wsjson.Write(ctx, conn, map[string]string{"type": "auth_required"}); err != nil {
-			t.Errorf("send auth challenge: %v", err)
-			return
+func waitFor(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
 		}
-		var auth map[string]string
-		if err := wsjson.Read(ctx, conn, &auth); err != nil || auth["type"] != "auth" || auth["access_token"] != token {
-			t.Errorf("invalid auth message or read failure: %v", err)
-			return
-		}
-		if err := wsjson.Write(ctx, conn, map[string]string{"type": "auth_ok"}); err != nil {
-			t.Errorf("send auth result: %v", err)
-			return
-		}
-		var subscription struct {
-			ID        int    `json:"id"`
-			Type      string `json:"type"`
-			EventType string `json:"event_type"`
-		}
-		if err := wsjson.Read(ctx, conn, &subscription); err != nil {
-			t.Errorf("read subscription: %v", err)
-			return
-		}
-		if subscription.ID != lightSubscriptionID || subscription.Type != "subscribe_events" || subscription.EventType != "state_changed" {
-			t.Errorf("incorrect subscription: %#v", subscription)
-		}
-		for _, message := range []string{
-			`{"id":1,"type":"result","success":true}`,
-			`{"id":1,"type":"event","event":{"event_type":"state_changed","data":{"entity_id":"sensor.temperature","new_state":{"state":"22.5"}}}}`,
-			`{"id":1,"type":"event","event":{"event_type":"state_changed","data":{"entity_id":"lightmeter.kitchen","new_state":{"state":"on"}}}}`,
-			`{"id":2,"type":"event","event":{"event_type":"state_changed","data":{"entity_id":"light.wrong_subscription","new_state":{"state":"on"}}}}`,
-			`{"id":1,"type":"event","event":{"event_type":"call_service","data":{"entity_id":"light.wrong_event","new_state":{"state":"on"}}}}`,
-			`{"id":1,"type":"event","event":{"event_type":"state_changed","time_fired":"` + timestamp + `","data":{"entity_id":"light.kitchen","old_state":{"state":"on","attributes":{"brightness":64}},"new_state":{"state":"on","attributes":{"friendly_name":"Kitchen","brightness":128}}}}}`,
-			`{"id":1,"type":"event","event":{"event_type":"state_changed","time_fired":"` + timestamp + `","data":{"entity_id":"light.kitchen","old_state":{"state":"on","attributes":{"friendly_name":"Kitchen","brightness":128}},"new_state":null}}}`,
-		} {
-			if err := wsjson.Write(ctx, conn, json.RawMessage(message)); err != nil {
-				t.Errorf("send Home Assistant event: %v", err)
-				return
-			}
-		}
-		if _, _, err := conn.Read(ctx); ctx.Err() != nil {
-			t.Errorf("Home Assistant connection stayed open after browser disconnected: %v", err)
-		}
-	}))
-	defer upstream.Close()
+		time.Sleep(5 * time.Millisecond)
+	}
+}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := New(upstream.URL, token, logger)
-	web := httptest.NewServer(http.HandlerFunc(handler.Stream))
+func TestLightStreamFiltersSharedFeed(t *testing.T) {
+	fake := hatest.New(t)
+	fake.SetState("light.kitchen", "on", map[string]any{"brightness": 64.0})
+	client := startClient(t, fake)
+	waitFor(t, "initial sync", client.Synced)
+
+	web := httptest.NewServer(http.HandlerFunc(NewHandler(client, quietLogger()).Stream))
 	defer web.Close()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	socket, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(web.URL, "http"), nil)
@@ -113,40 +84,47 @@ func TestLightStreamFiltersHomeAssistantEvents(t *testing.T) {
 	}
 	defer socket.CloseNow()
 
-	var ready, first, second streamMessage
+	var ready streamMessage
 	if err := wsjson.Read(ctx, socket, &ready); err != nil || ready.Type != "ready" {
 		t.Fatalf("ready = %#v, %v", ready, err)
 	}
+	fake.SetState("sensor.temperature", "22.5", nil)
+	fake.SetState("lightmeter.kitchen", "on", nil)
+	fake.SetState("light.kitchen", "on", map[string]any{"friendly_name": "Kitchen", "brightness": 128.0})
+
+	var first streamMessage
 	if err := wsjson.Read(ctx, socket, &first); err != nil {
 		t.Fatal(err)
 	}
 	change := first.Light
-	if first.Type != "light" || change == nil || change.EntityID != "light.kitchen" ||
-		change.Name != "Kitchen" || change.TimeFired != timestamp || change.Previous == nil || change.Current == nil {
-		t.Fatalf("unexpected light event: %#v", change)
+	if first.Type != "light" || change == nil || change.EntityID != "light.kitchen" || change.Name != "Kitchen" ||
+		change.TimeFired == "" || change.Previous == nil || change.Current == nil {
+		t.Fatalf("unexpected light event: %#v", first)
 	}
-	if change.Previous.State != "on" || change.Current.State != "on" ||
-		change.Previous.Brightness == nil || *change.Previous.Brightness != 64 ||
+	if change.Previous.Brightness == nil || *change.Previous.Brightness != 64 ||
 		change.Current.Brightness == nil || *change.Current.Brightness != 128 {
 		t.Errorf("expected a brightness-only update, got %#v", change)
 	}
-	if err := wsjson.Read(ctx, socket, &second); err != nil {
-		t.Fatal(err)
+
+	// The browser stream ends with an error when the shared connection drops,
+	// but the shared connection itself reconnects.
+	connections := fake.Connections()
+	fake.Drop()
+	var ended streamMessage
+	if err := wsjson.Read(ctx, socket, &ended); err != nil || ended.Type != "error" {
+		t.Fatalf("drop = %#v, %v", ended, err)
 	}
-	if change := second.Light; second.Type != "light" || change == nil || change.Name != "Kitchen" ||
-		change.Previous == nil || change.Current != nil {
-		t.Errorf("unexpected removal event: %#v", change)
+	if !fake.WaitConnections(ctx, connections+1) {
+		t.Fatal("client did not reconnect")
 	}
-	_ = socket.Close(websocket.StatusNormalClosure, "")
-	select {
-	case <-upstreamClosed:
-	case <-ctx.Done():
-		t.Fatal("Home Assistant connection was not closed when the browser disconnected")
+	waitFor(t, "resync", client.Synced)
+	if len(fake.Calls()) != 0 {
+		t.Fatal("stream made service calls")
 	}
 }
 
 func TestStreamRequiresSetup(t *testing.T) {
-	handler := New("", "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := NewHandler(NewClient("", "", quietLogger()), quietLogger())
 	status := httptest.NewRecorder()
 	handler.Status(status, httptest.NewRequest(http.MethodGet, "/api/home-assistant/status", nil))
 	if status.Code != http.StatusOK || !strings.Contains(status.Body.String(), `"configured":false`) {
@@ -156,5 +134,32 @@ func TestStreamRequiresSetup(t *testing.T) {
 	handler.Stream(stream, httptest.NewRequest(http.MethodGet, "/api/home-assistant/light-events", nil))
 	if stream.Code != http.StatusServiceUnavailable {
 		t.Errorf("stream status = %d, want 503", stream.Code)
+	}
+}
+
+func TestStreamReportsRejectedToken(t *testing.T) {
+	fake := hatest.New(t)
+	client := NewClient(fake.URL, "wrong-token", quietLogger())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go client.Run(ctx)
+	waitFor(t, "auth failure", func() bool { return client.Status().Error != "" })
+	if got := client.Status().Error; !strings.Contains(got, "rejected the token") {
+		t.Fatalf("status error = %q", got)
+	}
+
+	previous := readyWait
+	readyWait = 50 * time.Millisecond
+	defer func() { readyWait = previous }()
+	web := httptest.NewServer(http.HandlerFunc(NewHandler(client, quietLogger()).Stream))
+	defer web.Close()
+	socket, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(web.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.CloseNow()
+	var message streamMessage
+	if err := wsjson.Read(ctx, socket, &message); err != nil || message.Type != "error" || !strings.Contains(message.Error, "token") {
+		t.Fatalf("message = %#v, %v", message, err)
 	}
 }

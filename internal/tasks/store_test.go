@@ -65,7 +65,7 @@ func TestImmediateCreationIsDurableAndIdempotent(t *testing.T) {
 	if _, err := store.Claim(ctx, "boot-1", taskTestTime); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("repeat created another run: %v", err)
 	}
-	if err := store.Finish(ctx, run.ID, "succeeded", "light command acknowledged", on, True, taskTestTime.Add(time.Hour)); err != nil {
+	if err := store.Finish(ctx, run.ID, "succeeded", "light command acknowledged", on, True, nil, taskTestTime.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	final, err := store.Task(ctx, task.ID)

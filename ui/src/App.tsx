@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import AdminOnly from './auth/AdminOnly'
 import Layout from './components/Layout'
 import AgentPage from './pages/AgentPage'
 import DashboardPage from './pages/DashboardPage'
@@ -6,6 +7,7 @@ import DashboardViewPage from './pages/DashboardViewPage'
 import SettingsPage from './pages/SettingsPage'
 import TaskDetailPage from './pages/TaskDetailPage'
 import TasksPage from './pages/TasksPage'
+import UsersPage from './pages/UsersPage'
 
 function App() {
   return (
@@ -22,6 +24,7 @@ function App() {
         <Route path="tasks/:id" element={<TaskDetailPage />} />
         <Route path="voice" element={<Navigate to="/agent" replace />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
       </Route>
     </Routes>
   )

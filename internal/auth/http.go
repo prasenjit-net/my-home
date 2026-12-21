@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,23 +26,30 @@ const (
 	plainCookie  = "my_home_session"
 )
 
-// Handler serves /api/auth and guards the other API routes.
+// Handler serves /api/auth and /api/users, and guards the other API routes.
 type Handler struct {
 	service *Service
 	logger  *slog.Logger
+	// recheck is how often a request still running, such as a dashboard's
+	// stream or a voice conversation, checks that its session is still
+	// valid. It ends when the session does.
+	recheck time.Duration
 }
+
+const defaultRecheck = 30 * time.Second
 
 // NewHandler returns a handler. A nil service, before the database opens,
 // refuses every request.
 func NewHandler(service *Service, logger *slog.Logger) *Handler {
-	return &Handler{service: service, logger: logger}
+	return &Handler{service: service, logger: logger, recheck: defaultRecheck}
 }
 
 func (h *Handler) Mount(r chi.Router) {
 	r.Post("/login", h.login)
 	r.Get("/me", h.me)
 	r.Group(func(r chi.Router) {
-		r.Use(h.RequireUser)
+		// Someone with a temporary password may use these to replace it.
+		r.Use(h.session(false))
 		r.Post("/logout", h.logout)
 		r.Post("/password", h.changePassword)
 		r.Get("/sessions", h.sessions)
@@ -50,15 +58,57 @@ func (h *Handler) Mount(r chi.Router) {
 }
 
 // RequireUser lets a request through only with a valid session cookie, and
-// puts the user in its context.
-func (h *Handler) RequireUser(next http.Handler) http.Handler {
+// puts the user in its context. Someone signed in with a temporary password
+// must replace it first.
+func (h *Handler) RequireUser(next http.Handler) http.Handler { return h.session(true)(next) }
+
+// RequireAdmin, after RequireUser, lets only admins through.
+func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, session, ok := h.authenticate(w, r)
-		if !ok {
+		if user, _ := UserFrom(r.Context()); user.Role != RoleAdmin {
+			writeError(w, http.StatusForbidden, "Only an admin can do this.")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user, session.ID)))
+		next.ServeHTTP(w, r)
 	})
+}
+
+func (h *Handler) session(fullAccess bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			user, session, ok := h.authenticate(w, r)
+			if !ok {
+				return
+			}
+			if fullAccess && user.MustChangePassword {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "Choose a new password to continue.", "must_change_password": true})
+				return
+			}
+			ctx, cancel := context.WithCancel(WithUser(r.Context(), user, session.ID))
+			defer cancel()
+			go h.watch(ctx, cancel, readToken(r), fullAccess)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// watch cancels a request whose session ends while it runs: signed out,
+// ended from another device, or its user disabled or deleted.
+func (h *Handler) watch(ctx context.Context, cancel context.CancelFunc, token string, fullAccess bool) {
+	ticker := time.NewTicker(h.recheck)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			user, _, err := h.service.Authenticate(ctx, token)
+			if errors.Is(err, ErrNotFound) || (err == nil && fullAccess && user.MustChangePassword) {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (User, Session, bool) {

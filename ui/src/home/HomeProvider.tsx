@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { openHomeStream } from './connection'
 import { HomeStoreContext } from './context'
 import { startDemo } from './demo'
-import { HomeStore } from './store'
+import { byId, HomeStore } from './store'
 import type { HassState } from './types'
 
 /** Tiles mount over a few frames, more so with lazy-loaded dashboards. Wait
@@ -55,7 +55,7 @@ export default function HomeProvider({ follow = 'tracked', reloadOnNewBuild = tr
       }
       following = new Set([...following, ...tracked])
       close?.()
-      close = openHomeStream(store, { follow: [...following].sort(), onNewBuild })
+      close = openHomeStream(store, { follow: [...following].sort(byId), onNewBuild })
     }
     const schedule = () => {
       clearTimeout(settle)

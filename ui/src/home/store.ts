@@ -294,7 +294,7 @@ export class HomeStore {
   }
 
   private refreshIds() {
-    const ids = [...this.states.keys()].sort()
+    const ids = [...this.states.keys()].sort(byId)
     if (ids.length !== this.ids.length || ids.some((id, index) => id !== this.ids[index])) {
       this.ids = ids
       notify(this.idsListeners)
@@ -308,6 +308,9 @@ function subscribe(listeners: Set<Listener>, listener: Listener) {
     listeners.delete(listener)
   }
 }
+
+/** Orders entity IDs, for lists that must not change with arrival order. */
+export const byId = (a: string, b: string) => a.localeCompare(b)
 
 function notify(listeners: Set<Listener>) {
   for (const listener of [...listeners]) {

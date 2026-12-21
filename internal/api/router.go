@@ -30,7 +30,10 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	r := chi.NewRouter()
 	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
-	agentHandler := agent.New(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_MODEL"), os.Getenv("AGENT_MCP_SERVERS"), cfg.App.Name, build.Version, deps.Tasks, logger)
+	agentHandler := agent.New(agent.Options{
+		Provider: cfg.Agent.Provider, Model: cfg.Agent.Model, MCPServers: os.Getenv("AGENT_MCP_SERVERS"),
+		AppName: cfg.App.Name, Version: build.Version, Tasks: deps.Tasks, Logger: logger,
+	})
 	r.Route("/agent", agentHandler.Mount)
 	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), agentHandler, logger)
 	r.Get("/voice/status", voiceHandler.Status)

@@ -13,10 +13,13 @@ import (
 )
 
 func TestToolLimitEndsWithAnAnswer(t *testing.T) {
-	handler := New("test-key", "", "", "my-home", "test", nil, quietLogger())
+	handler := New(Options{Key: "test-key", AppName: "my-home", Version: "test", Logger: quietLogger()})
 	calls := 0
-	handler.agent.model = modelFunc(func(_ context.Context, items []conversationItem, tools []toolDefinition) (completion, error) {
-		if tools == nil {
+	handler.agent.model = modelFunc(func(_ context.Context, items []conversationItem, tools []toolDefinition, useTools bool) (completion, error) {
+		if !useTools {
+			if len(tools) == 0 {
+				t.Error("the wrap-up call did not describe the tools")
+			}
 			last := items[len(items)-1]
 			if last.toolOutput != toolLimitOutput {
 				t.Errorf("wrap-up call did not see the limit output: %#v", last)
@@ -42,8 +45,8 @@ func TestToolLimitEndsWithAnAnswer(t *testing.T) {
 }
 
 func TestReplyMarksSpokenMessages(t *testing.T) {
-	handler := New("test-key", "", "", "my-home", "test", nil, quietLogger())
-	handler.agent.model = modelFunc(func(_ context.Context, items []conversationItem, _ []toolDefinition) (completion, error) {
+	handler := New(Options{Key: "test-key", AppName: "my-home", Version: "test", Logger: quietLogger()})
+	handler.agent.model = modelFunc(func(_ context.Context, items []conversationItem, _ []toolDefinition, _ bool) (completion, error) {
 		if last := items[len(items)-1]; !last.spoken || last.userText != "what time is it" {
 			t.Errorf("spoken message reached the model as %#v", last)
 		}
@@ -86,7 +89,7 @@ func TestOpenAISendsSpokenInstructions(t *testing.T) {
 			))}, nil
 		})},
 	}
-	_, err := adapter.complete(t.Context(), []conversationItem{{userText: "typed"}, {userText: "spoken", spoken: true}}, nil)
+	_, err := adapter.complete(t.Context(), []conversationItem{{userText: "typed"}, {userText: "spoken", spoken: true}}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

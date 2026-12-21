@@ -2,6 +2,8 @@ import { API_BASE, handleResponse } from './api'
 
 interface AgentStatus {
   configured: boolean
+  /** The model API in use, such as OpenAI or Anthropic. */
+  provider: string
   model: string
   nativeTools: string[]
   mcpServers: string[]

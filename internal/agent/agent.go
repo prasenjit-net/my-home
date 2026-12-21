@@ -29,7 +29,10 @@ var (
 )
 
 type model interface {
-	complete(context.Context, []conversationItem, []toolDefinition) (completion, error)
+	// complete asks for the next step. With useTools false the model must
+	// answer in text, though tools are still described: the history may
+	// contain earlier calls to them.
+	complete(ctx context.Context, history []conversationItem, tools []toolDefinition, useTools bool) (completion, error)
 }
 
 // The agent owns user messages and tool outputs. The adapter owns the opaque
@@ -120,7 +123,7 @@ func (a *agent) run(ctx context.Context, previous []conversationItem, text strin
 		return history, reply, err
 	}
 	for round := 0; round <= maxToolRounds; round++ {
-		result, err := a.model.complete(ctx, history, definitions)
+		result, err := a.model.complete(ctx, history, definitions, true)
 		if err != nil {
 			return fail(err, nil, "")
 		}
@@ -139,7 +142,7 @@ func (a *agent) run(ctx context.Context, previous []conversationItem, text strin
 			for _, call := range result.calls {
 				history = append(history, conversationItem{callID: call.id, toolOutput: toolLimitOutput})
 			}
-			wrap, err := a.model.complete(ctx, history, nil)
+			wrap, err := a.model.complete(ctx, history, definitions, false)
 			if err != nil || wrap.text == "" || len(wrap.calls) > 0 {
 				return fail(errToolLimit, nil, "")
 			}

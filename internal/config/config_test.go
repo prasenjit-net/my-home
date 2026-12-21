@@ -27,4 +27,14 @@ func TestLoadFromViper(t *testing.T) {
 	if cfg.Server.ReadTimeout != 30*time.Second {
 		t.Fatalf("expected duration decode, got %s", cfg.Server.ReadTimeout)
 	}
+	if cfg.Agent.Provider != "openai" || cfg.Agent.Model != "" {
+		t.Fatalf("unexpected agent defaults: %#v", cfg.Agent)
+	}
+
+	v.Set("agent.provider", "anthropic")
+	v.Set("agent.model", "claude-test")
+	cfg, err = Load(v)
+	if err != nil || cfg.Agent.Provider != "anthropic" || cfg.Agent.Model != "claude-test" {
+		t.Fatalf("agent override = %#v, %v", cfg.Agent, err)
+	}
 }

@@ -39,11 +39,20 @@ Go keeps one connection to Home Assistant’s `/api/websocket` for the whole ser
 
 ## Agent proof of concept
 
-Set the OpenAI API key in the server’s `.env` file. `OPENAI_MODEL` defaults to `gpt-6.1-terra`. Set it to another Responses API model with function calling if needed. [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key) · [Default model](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
+The Agent runs on OpenAI or on Claude, one at a time. Choose the provider in `config.yaml` (or with `APP_AGENT_PROVIDER`), and put its API key in the server’s `.env` file.
+
+```yaml
+agent:
+  provider: anthropic   # or openai, the default
+  model: ""             # optional: overrides OPENAI_MODEL or ANTHROPIC_MODEL
+```
 
 ```dotenv
-OPENAI_API_KEY=your_api_key_here
+ANTHROPIC_API_KEY=your_api_key_here   # for provider: anthropic
+OPENAI_API_KEY=your_api_key_here      # for provider: openai
 ```
+
+The model is `agent.model` if set, else `ANTHROPIC_MODEL` or `OPENAI_MODEL`, else the provider’s default: `claude-opus-5-5` for Anthropic and `gpt-6.1-terra` for OpenAI. Any model with tool use works. For faster voice replies on Claude, try `claude-sonnet-5-5`. Restart the server after changing the provider. [Anthropic API keys](https://console.anthropic.com/settings/keys) · [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key)
 
 Run `make run`, open [localhost:8080/agent](http://localhost:8080/agent), and select **New session**. Try asking for the current time or the app version to exercise the native tools. Expand **Tools used** on a reply to see which tools ran. **Close session** removes its history and cancels an in-flight turn. A session can be reopened by refreshing the same tab and expires after 30 minutes of inactivity. Sessions live in Go memory and expire on server restart.
 
@@ -54,11 +63,11 @@ AGENT_MCP_SERVERS='[{"name":"local-tools","url":"http://127.0.0.1:8000/mcp"},{"n
 PRIVATE_MCP_TOKEN=your_optional_mcp_token_here
 ```
 
-The browser talks to Go. Go calls the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. OpenAI requests use `store: false` and Go replays the session context for each turn. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+The browser talks to Go. Go calls the Anthropic Messages API or the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. Go keeps the session and replays its context on each turn, rather than relying on conversation state at the provider (OpenAI requests use `store: false`). With Claude, Go marks the instructions, tools, and conversation for prompt caching. `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` point at a compatible proxy if needed. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
 
 ## Talking to the Agent
 
-The Agent page has a **Text** and a **Voice** mode. Voice needs a Gemini API key for speech, as well as the Agent's OpenAI key above, in the server's `.env` file.
+The Agent page has a **Text** and a **Voice** mode. Voice needs a Gemini API key for speech, as well as the Agent's provider key above, in the server's `.env` file.
 
 ```dotenv
 GEMINI_API_KEY=your_api_key_here

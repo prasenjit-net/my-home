@@ -29,10 +29,11 @@ const (
 )
 
 type Handler struct {
-	agent     agent
-	modelName string
-	setupErr  string
-	origins   *http.CrossOriginProtection
+	agent        agent
+	providerName string
+	modelName    string
+	setupErr     string
+	origins      *http.CrossOriginProtection
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -51,33 +52,61 @@ type sessionView struct {
 	Messages []chatMessage `json:"messages"`
 }
 
-func New(key, modelName, mcpConfig, appName, buildVersion string, taskService *tasks.Service, logger *slog.Logger) *Handler {
-	key = strings.TrimSpace(key)
-	modelName = strings.TrimSpace(modelName)
-	if modelName == "" {
-		modelName = defaultModel
+// Options configures the agent.
+type Options struct {
+	// Provider is the model API: "openai" (the default) or "anthropic".
+	Provider string
+	// Model and Key override the provider's MODEL and API_KEY environment
+	// variables, such as ANTHROPIC_MODEL and ANTHROPIC_API_KEY.
+	Model, Key string
+	// MCPServers is a JSON array of MCP servers, as in AGENT_MCP_SERVERS.
+	MCPServers       string
+	AppName, Version string
+	Tasks            *tasks.Service
+	Logger           *slog.Logger
+}
+
+func New(options Options) *Handler {
+	name := strings.ToLower(strings.TrimSpace(options.Provider))
+	if name == "" {
+		name = "openai"
 	}
-	servers, err := parseMCPServers(mcpConfig)
 	instructions := agentInstructions
-	if taskService != nil {
+	if options.Tasks != nil {
 		instructions += taskInstructions
 	}
 	h := &Handler{
-		modelName: modelName, origins: http.NewCrossOriginProtection(), sessions: make(map[string]*session),
-		agent: agent{
-			model: &openAIModel{
-				key: key, model: modelName, endpoint: responsesEndpoint(os.Getenv("OPENAI_BASE_URL")), instructions: instructions,
-				http: &http.Client{CheckRedirect: rejectRedirect},
-			},
-			native: nativeTools(appName, buildVersion, taskService), mcp: servers, logger: logger,
-		},
+		origins: http.NewCrossOriginProtection(), sessions: make(map[string]*session),
+		agent: agent{native: nativeTools(options.AppName, options.Version, options.Tasks), logger: options.Logger},
 	}
+
+	chosen, known := providers[name]
+	if !known {
+		h.providerName, h.modelName = name, ""
+		h.agent.model = unavailableModel{}
+		h.setupErr = "agent.provider must be " + providerNames() + ", not “" + options.Provider + "”. Fix config.yaml and restart my-home."
+		return h
+	}
+	key := firstSet(options.Key, chosen.keyEnv, "")
+	h.providerName = chosen.label
+	h.modelName = firstSet(options.Model, chosen.modelEnv, chosen.defaultModel)
+	h.agent.model = chosen.build(key, h.modelName, os.Getenv(chosen.baseEnv), instructions)
+	servers, err := parseMCPServers(options.MCPServers)
+	h.agent.mcp = servers
 	if key == "" {
-		h.setupErr = "Set OPENAI_API_KEY in the server’s .env file and restart it."
+		h.setupErr = "Set " + chosen.keyEnv + " in the server’s .env file and restart it."
 	} else if err != nil {
 		h.setupErr = err.Error()
 	}
 	return h
+}
+
+// unavailableModel stands in when no provider could be set up. The handler
+// refuses turns first, so it is never asked.
+type unavailableModel struct{}
+
+func (unavailableModel) complete(context.Context, []conversationItem, []toolDefinition, bool) (completion, error) {
+	return completion{}, errors.New("no model provider is configured")
 }
 
 func (h *Handler) Mount(router chi.Router) {
@@ -94,12 +123,13 @@ func (h *Handler) Mount(router chi.Router) {
 func (h *Handler) status(w http.ResponseWriter, _ *http.Request) {
 	type status struct {
 		Configured  bool     `json:"configured"`
+		Provider    string   `json:"provider"`
 		Model       string   `json:"model"`
 		NativeTools []string `json:"nativeTools"`
 		MCPServers  []string `json:"mcpServers"`
 		Error       string   `json:"error,omitempty"`
 	}
-	result := status{Configured: h.setupErr == "", Model: h.modelName, Error: h.setupErr, MCPServers: []string{}}
+	result := status{Configured: h.setupErr == "", Provider: h.providerName, Model: h.modelName, Error: h.setupErr, MCPServers: []string{}}
 	for _, tool := range h.agent.native {
 		result.NativeTools = append(result.NativeTools, tool.definition.name)
 	}
@@ -305,8 +335,7 @@ func sessionNotFound(w http.ResponseWriter) {
 }
 
 func turnError(err error) (int, string) {
-	var provider *openAIStatusError
-	providerError := errors.As(err, &provider)
+	var provider *providerError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, "The agent timed out. Try a shorter request."
@@ -314,12 +343,8 @@ func turnError(err error) (int, string) {
 		return http.StatusConflict, "This session has reached its context limit. Start a new session."
 	case errors.Is(err, errToolLimit):
 		return http.StatusUnprocessableEntity, "The agent reached its tool-call limit for this turn."
-	case providerError && (provider.code == "model_not_found" || provider.status == http.StatusNotFound && provider.code == ""):
-		return http.StatusBadGateway, "OpenAI could not access " + provider.model + ". Set OPENAI_MODEL to a model available to your API project and restart my-home."
-	case providerError && (provider.status == http.StatusUnauthorized || provider.status == http.StatusForbidden):
-		return http.StatusBadGateway, "OpenAI denied the request. Check the API key and model access."
-	case providerError && provider.status == http.StatusTooManyRequests:
-		return http.StatusTooManyRequests, "OpenAI is rate-limiting requests or the API project is out of quota."
+	case errors.As(err, &provider):
+		return provider.turnError()
 	default:
 		return http.StatusBadGateway, "The agent could not complete this turn. Check the server logs or try again."
 	}

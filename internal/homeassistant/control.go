@@ -19,11 +19,21 @@ const maxControlBody = 64 << 10
 type Allowlist struct {
 	Actions  []string
 	Entities []string
+	// Scripts a dashboard may start and stop, whatever Actions and Entities
+	// say. A script can do anything, so they are named one by one rather
+	// than reached through a pattern for every entity.
+	Scripts []string
 }
+
+// scriptServices start and stop the scripts named in entity_id.
+var scriptServices = map[string]bool{"script.turn_on": true, "script.turn_off": true}
 
 var errNotAllowed = errors.New("not allowed")
 
 func (a Allowlist) Check(action string, entities []string) error {
+	if scriptServices[action] && len(entities) > 0 && allMatch(a.Scripts, entities) {
+		return nil
+	}
 	if !matchesAny(a.Actions, action) {
 		return fmt.Errorf("%w: dashboards may not call %s", errNotAllowed, action)
 	}
@@ -33,6 +43,15 @@ func (a Allowlist) Check(action string, entities []string) error {
 		}
 	}
 	return nil
+}
+
+func allMatch(patterns, values []string) bool {
+	for _, value := range values {
+		if !matchesAny(patterns, value) {
+			return false
+		}
+	}
+	return true
 }
 
 func matchesAny(patterns []string, value string) bool {

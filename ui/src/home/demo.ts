@@ -1,4 +1,5 @@
 import type { ForecastEntry } from './media'
+import { kelvinToRgb } from './tiles/color'
 import type { HomeStore } from './store'
 import type { HassState, ServiceData } from './types'
 
@@ -89,12 +90,12 @@ export function startDemo(store: HomeStore, states: HassState[]) {
 
   store.serviceHandler = async (domain, service, data) => {
     const { entity_id: target, ...fields } = data
-    const changes = asIds(target).map((id) => {
+    const changes = asIds(target).flatMap((id) => {
       const current = store.getEntity(id)
       if (!current) {
         throw new Error(`The demo home has no ${id}.`)
       }
-      return simulate(domain, service, fields, current)
+      return [simulate(domain, service, fields, current), ...effects(domain, service, fields, current, (other) => store.getEntity(other))]
     })
     const timer = setTimeout(() => {
       timers.delete(timer)
@@ -129,7 +130,11 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
       if ('brightness_pct' in fields) attributes.brightness = Math.round((num(fields.brightness_pct, 100) / 100) * 255)
       if ('brightness' in fields) attributes.brightness = num(fields.brightness, 255)
       if ('rgb_color' in fields) attributes.rgb_color = fields.rgb_color
-      if ('color_temp_kelvin' in fields) attributes.color_temp_kelvin = fields.color_temp_kelvin
+      if ('color_temp_kelvin' in fields) {
+        attributes.color_temp_kelvin = fields.color_temp_kelvin
+        // Home Assistant reports a white light's colour too.
+        attributes.rgb_color = kelvinToRgb(num(fields.color_temp_kelvin, 2700))
+      }
       attributes.brightness ??= 255
       return next('on')
     case 'light.turn_off':
@@ -199,9 +204,38 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
       return next(current.state)
     case 'scene.turn_on':
       return { ...current, state: new Date().toISOString() }
+    case 'script.turn_on':
+    case 'script.turn_off':
+      // A pretend script finishes at once.
+      return next('off')
     default:
       throw new Error(`The demo home does not simulate ${domain}.${service}.`)
   }
+}
+
+/**
+ * What a pretend scene or script does to other entities. Give it a
+ * demo_states attribute: entity IDs to the state and attributes they take.
+ * A script run with variables takes demo_states_by_variables instead, keyed
+ * by the variables as JSON, such as {"turn_on":false}.
+ */
+function effects(
+  domain: string,
+  service: string,
+  fields: Record<string, unknown>,
+  current: HassState,
+  find: (id: string) => HassState | undefined,
+): HassState[] {
+  if (`${domain}.${service}` !== 'scene.turn_on' && `${domain}.${service}` !== 'script.turn_on') return []
+  type Targets = Record<string, { state?: string; attributes?: Record<string, unknown> }>
+  const byVariables = current.attributes.demo_states_by_variables as Record<string, Targets> | undefined
+  const targets = (fields.variables !== undefined && byVariables ? byVariables[JSON.stringify(fields.variables)] : current.attributes.demo_states) as
+    | Targets
+    | undefined
+  return Object.entries(targets ?? {}).flatMap(([id, target]) => {
+    const other = find(id)
+    return other ? [{ ...other, state: target.state ?? other.state, attributes: { ...other.attributes, ...target.attributes } }] : []
+  })
 }
 
 /** What a pretend thermostat would be doing in a mode, from its room and

@@ -2,7 +2,7 @@ import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import clsx from 'clsx'
 import { Flame, Minus, Plus, Power, Snowflake, Thermometer, Wind } from 'lucide-react'
 import { formatNumber } from '../../home/tiles/entity'
-import { mix, rgb, type RGB } from './sky'
+import { mix, rgb, type RGB } from '../scene/sky'
 import type { useSetpoint, ZoneState } from './zones'
 
 const START = 135

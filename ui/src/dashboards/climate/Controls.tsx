@@ -143,25 +143,6 @@ export function StatusPill({ states, outdoorHumidity, indoorHumidity }: { states
   )
 }
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-
-export function Header({ now }: { now: Date }) {
-  return (
-    <header className="climate-header">
-      <House className="climate-header-icon" aria-hidden />
-      <h1>Climate</h1>
-      <span className="climate-header-rule" aria-hidden />
-      <p>
-        <time dateTime={now.toISOString()}>
-          {dateFormat.format(now)}
-          <span className="climate-header-time">{timeFormat.format(now)}</span>
-        </time>
-      </p>
-    </header>
-  )
-}
-
 /** A zone too small for a dial, such as a space heater: its room, its
  * setpoint with − and +, and its modes, in one capsule. */
 export function ZoneCapsule({ state }: { state: ZoneState }) {

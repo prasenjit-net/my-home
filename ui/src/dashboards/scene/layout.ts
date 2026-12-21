@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 
 /**
- * The page's arrangement for the screen it is on:
- *   twin: landscape tablets and computers, both thermostats side by side.
- *   carousel: upright tablets, a fixed page with one dial at a time.
- *   compact: phones and short windows, one column that scrolls, with the
- *     same carousel.
+ * A scene dashboard's arrangement for the screen it is on:
+ *   twin: landscape tablets and computers, one fixed page with room to
+ *     spread out (Climate: both thermostats side by side).
+ *   carousel: upright tablets, a fixed page in a column (Climate: one dial
+ *     at a time).
+ *   compact: phones and short windows, one column that scrolls.
  */
 export type Layout = 'twin' | 'carousel' | 'compact'
 

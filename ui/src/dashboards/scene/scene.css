@@ -1,0 +1,361 @@
+/*
+ * The sky and weather shared by the scene dashboards (Climate, Lights): the
+ * sky's layers, the weather readout, the next hours, and the header. Each
+ * layer is absolutely placed in its dashboard's scene.
+ */
+/*
+ * The climate dashboard: one scene with glass controls over it, laid out
+ * per shape of screen. Sizes follow --u, a unit that grows with the screen,
+ * so a tablet's page fits without scrolling.
+ *
+ * Layouts:
+ *   landscape (tablets on their side, computers): a fixed page, like the
+ *     design in design/.
+ *   portrait (tablets upright): a fixed page, the dial across the middle.
+ *   anything smaller (phones, short windows): one column that scrolls.
+ */
+
+@property --sky-top {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(5 8 26);
+}
+
+@property --sky-middle {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(12 20 54);
+}
+
+@property --sky-horizon {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(30 38 88);
+}
+
+.scene-sky {
+  position: absolute;
+  inset: 0;
+  transition: --sky-top 4s ease, --sky-middle 4s ease, --sky-horizon 4s ease;
+  background: linear-gradient(to bottom, var(--sky-top) 0%, var(--sky-middle) 42%, var(--sky-horizon) 68%, var(--sky-horizon) 100%);
+}
+
+.scene-stars {
+  position: absolute;
+  inset: 0;
+  transition: opacity 4s ease;
+}
+
+.scene-twinkle {
+  animation: scene-twinkle 3.5s ease-in-out infinite alternate;
+}
+
+@keyframes scene-twinkle {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.scene-sun,
+.scene-sun-glow {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 50%;
+  transition: opacity 4s ease, left 60s linear, top 60s linear;
+}
+
+.scene-sun {
+  width: calc(var(--u) * 4.4);
+  height: calc(var(--u) * 4.4);
+}
+
+.scene-sun-glow {
+  width: 90vmax;
+  height: 90vmax;
+}
+
+.scene-moon {
+  position: absolute;
+  left: 56%;
+  top: 9%;
+  width: calc(var(--u) * 4.6);
+  height: calc(var(--u) * 4.6);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.6) rgb(255 230 180 / 0.55));
+  transition: opacity 4s ease;
+}
+
+.scene-clouds {
+  position: absolute;
+  inset: 0 0 45% 0;
+}
+
+.scene-cloud {
+  position: absolute;
+  left: -45vw;
+  aspect-ratio: 3 / 1;
+  animation: scene-cloud-drift linear infinite;
+  transition: opacity 4s ease;
+  will-change: transform;
+}
+
+/* Each puff fades out before the box's edge, so no cloud has a corner. */
+.scene-cloud-0 {
+  background:
+    radial-gradient(26% 34% at 32% 60%, var(--cloud), transparent),
+    radial-gradient(22% 44% at 52% 48%, var(--cloud), transparent),
+    radial-gradient(24% 32% at 72% 62%, var(--cloud), transparent);
+}
+
+.scene-cloud-1 {
+  background:
+    radial-gradient(36% 30% at 44% 62%, var(--cloud), transparent),
+    radial-gradient(20% 40% at 60% 50%, var(--cloud), transparent);
+}
+
+.scene-cloud-2 {
+  background:
+    radial-gradient(18% 30% at 22% 62%, var(--cloud), transparent),
+    radial-gradient(22% 42% at 42% 50%, var(--cloud), transparent),
+    radial-gradient(22% 38% at 62% 54%, var(--cloud), transparent),
+    radial-gradient(16% 26% at 80% 64%, var(--cloud), transparent);
+}
+
+@keyframes scene-cloud-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(190vw);
+  }
+}
+
+.scene-lightning {
+  position: absolute;
+  inset: 0;
+  background: rgb(220 230 255);
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+.scene-lightning[data-flash='true'] {
+  opacity: 0.5;
+}
+
+.scene-fog {
+  position: absolute;
+  inset: 0;
+  transition: opacity 4s ease;
+}
+
+.scene-fog > div {
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  height: 34%;
+  background: linear-gradient(to bottom, transparent, var(--fog) 50%, transparent);
+  animation: scene-fog-drift 80s ease-in-out infinite alternate;
+}
+
+.scene-fog > div:first-child {
+  top: 44%;
+}
+
+.scene-fog > div:last-child {
+  top: 60%;
+  animation-duration: 110s;
+  animation-direction: alternate-reverse;
+}
+
+.scene-fog[data-still='true'] > div {
+  animation: none;
+}
+
+@keyframes scene-fog-drift {
+  from {
+    transform: translateX(-12%);
+  }
+  to {
+    transform: translateX(12%);
+  }
+}
+
+.scene-precipitation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Header */
+
+.scene-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 1.1);
+  font-size: calc(var(--u) * 1.6);
+}
+
+.scene-header-icon {
+  width: 1.6em;
+  height: 1.6em;
+  fill: white;
+}
+
+.scene-header h1 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.scene-header-rule {
+  width: 1px;
+  height: 1.6em;
+  background: rgb(255 255 255 / 0.35);
+}
+
+.scene-header p {
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.9em;
+}
+
+.scene-header-time {
+  margin-left: 0.7em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Weather */
+
+.scene-weather {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 1.4);
+  row-gap: calc(var(--u) * 0.3);
+}
+
+.scene-weather-icon {
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  stroke-width: 1.4;
+  color: rgb(241 245 249);
+  fill: rgb(241 245 249 / 0.14);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.2) rgb(200 220 255 / 0.4));
+}
+
+.scene-weather-icon:is([data-condition='clear-night'], [data-condition='sunny'], [data-condition='partlycloudy']) {
+  color: rgb(253 215 90);
+  fill: rgb(253 215 90 / 0.55);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.4) rgb(253 200 80 / 0.55));
+}
+
+.scene-weather-temperature {
+  font-size: calc(var(--u) * 5.4);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-weather-unit {
+  margin-left: 0.12em;
+  font-size: 0.5em;
+  font-weight: 500;
+  vertical-align: 0.55em;
+}
+
+.scene-weather-label {
+  margin-top: calc(var(--u) * 0.3);
+  font-size: calc(var(--u) * 1.5);
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.9);
+}
+
+.scene-weather-range {
+  display: grid;
+  gap: calc(var(--u) * 0.4);
+  padding-left: calc(var(--u) * 1.4);
+  border-left: 1px solid rgb(255 255 255 / 0.35);
+  font-size: calc(var(--u) * 1.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-weather-range div {
+  display: flex;
+  gap: 0.35em;
+}
+
+.scene-weather-range dt {
+  color: rgb(255 255 255 / 0.75);
+}
+
+.scene-weather-range dt::after {
+  content: ':';
+}
+
+.scene-weather-extra {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1.2);
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(255 255 255 / 0.72);
+}
+
+.scene-weather-extra span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.scene-weather-extra svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+/* The next hours */
+
+.scene-hours {
+  display: flex;
+  gap: calc(var(--u) * 0.4);
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 0.9);
+  border-radius: calc(var(--u) * 2);
+  background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  scrollbar-width: none;
+}
+
+.scene-hours li {
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--u) * 0.25);
+  min-width: calc(var(--u) * 3.8);
+  font-size: calc(var(--u) * 1.05);
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-hours svg {
+  width: calc(var(--u) * 1.8);
+  height: calc(var(--u) * 1.8);
+  stroke-width: 1.6;
+}
+
+.scene-hours-time {
+  color: rgb(255 255 255 / 0.7);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.scene-hours-temperature {
+  font-weight: 600;
+}
+
+.scene-hours-chance {
+  color: rgb(147 197 253);
+  font-size: 0.8em;
+}

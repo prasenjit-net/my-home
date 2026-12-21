@@ -170,3 +170,9 @@ export function previewMinutes(value: string | null) {
   const minutes = Number(match[1]) * 60 + Number(match[2])
   return minutes < 1440 ? minutes : undefined
 }
+
+/** A seeded random number generator, so stars and trees stay put. */
+export function seeded(seed: number) {
+  let value = seed
+  return () => (value = (value * 16807) % 2147483647) / 2147483647
+}

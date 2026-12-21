@@ -31,6 +31,14 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 		deps.Home = homeassistant.NewClient("", "", logger)
 	}
 	r := chi.NewRouter()
+	// No API response belongs in a shared cache such as Cloudflare's: a
+	// handler that may be cached says so itself, as private.
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			next.ServeHTTP(w, r)
+		})
+	})
 	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
 	stream := homeassistant.NewStreamHandler(deps.Home, logger, homeassistant.StreamOptions{

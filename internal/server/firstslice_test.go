@@ -124,7 +124,7 @@ func newHarness(t *testing.T, model http.Handler) *harness {
 	t.Setenv("OPENAI_MODEL", "test-model")
 	t.Setenv("OPENAI_BASE_URL", openAI.URL)
 	t.Setenv("AGENT_MCP_SERVERS", "")
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.Tasks.DatabasePath = filepath.Join(t.TempDir(), "my-home.db")
 	cfg.Tasks.ShutdownDrain = time.Second
 	h := &harness{t: t, fake: fake, cfg: cfg, clock: &clock{now: time.Now().UTC().Truncate(time.Second)}}

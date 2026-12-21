@@ -39,7 +39,7 @@ func TestEmbeddedSPA(t *testing.T) {
 		{"json request", http.MethodGet, "/settings", "application/json", http.StatusNotFound, "404 page not found\n", "text/plain", ""},
 		{"html excluded", http.MethodGet, "/settings", "text/html;q=0, application/json", http.StatusNotFound, "404 page not found\n", "text/plain", ""},
 		{"unsupported method", http.MethodPost, "/settings", "text/html", http.StatusMethodNotAllowed, "Method Not Allowed\n", "text/plain", ""},
-		{"unknown API route", http.MethodGet, "/api/missing", "text/html", http.StatusNotFound, "404 page not found\n", "text/plain", ""},
+		{"unknown API route", http.MethodGet, "/api/missing", "text/html", http.StatusNotFound, "404 page not found\n", "text/plain", "no-store"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, nil)
@@ -81,9 +81,17 @@ func TestMissingEmbeddedUI(t *testing.T) {
 func testAppHandler(t *testing.T, uiFS fs.FS) http.Handler {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	app, err := New(config.Default(), logger, version.Current(), Options{UIFS: uiFS})
+	app, err := New(testConfig(), logger, version.Current(), Options{UIFS: uiFS})
 	if err != nil {
 		t.Fatalf("create app: %v", err)
 	}
 	return app.Handler()
+}
+
+// testConfig is the default configuration served at example.com, the host
+// httptest.NewRequest uses.
+func testConfig() config.Config {
+	cfg := config.Default()
+	cfg.App.URL = "http://example.com"
+	return cfg
 }

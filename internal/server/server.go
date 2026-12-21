@@ -43,6 +43,8 @@ type App struct {
 	logger  *slog.Logger
 	build   version.Info
 	options Options
+	hosts   *hostGuard
+	client  *clientIP
 
 	home      *homeassistant.Client
 	store     *tasks.Store
@@ -56,8 +58,17 @@ type App struct {
 }
 
 func New(cfg config.Config, logger *slog.Logger, build version.Info, options Options) (*App, error) {
+	hosts, err := newHostGuard(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+	client, err := newClientIP(cfg.Server)
+	if err != nil {
+		return nil, err
+	}
 	return &App{
 		cfg: cfg, logger: logger, build: build, options: options, stopping: make(chan struct{}),
+		hosts: hosts, client: client,
 		home: homeassistant.NewClient(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger),
 	}, nil
 }
@@ -129,16 +140,20 @@ func (a *App) Stop(ctx context.Context) error {
 }
 
 func (a *App) Handler() http.Handler {
+	devProxy := a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != ""
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	r.Use(a.client.Handler)
 	r.Use(middleware.Recoverer)
+	// Before the host check, so a health check can use any address.
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
+	r.Use(a.hosts.Handler)
+	r.Use(securityHeaders(a.cfg, devProxy))
 
 	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Stopping: a.stopping}))
 
-	if a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != "" {
+	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))
 		return r
 	}
@@ -279,6 +294,7 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 				"status", ww.Status(),
 				"bytes", ww.BytesWritten(),
 				"duration", time.Since(start).String(),
+				"remote", r.RemoteAddr,
 				"request_id", middleware.GetReqID(r.Context()),
 			)
 		})

@@ -135,7 +135,7 @@ Change any of these for one dashboard with `kiosk` in its entry in `ui/src/dashb
 
 To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Safari's share menu on an iPad, or Chrome's menu on Android). It then opens full-screen, straight into that dashboard.
 
-Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
+Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example through [Cloudflare Tunnel](#cloudflare-tunnel) or behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
 
 Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone who can reach the server can use a dashboard, so keep my-home on a trusted network.
 
@@ -164,6 +164,19 @@ docker run -d --name my-home -p 8080:8080 \
 
 The image reads `config.yaml` and `.env` from `/app`. Both are optional: without them it runs on its defaults and `APP_*` variables, which you can also pass with `-e`. The task database is kept at `/data/my-home.db`, so mount a volume at `/data` to keep tasks when the container is replaced. The image runs as a non-root user (UID 65532). A bind-mounted data directory must be writable by that user.
 
+### Cloudflare Tunnel
+
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) serves my-home at your own domain over HTTPS. `cloudflared` connects out to Cloudflare, so no port is opened on your router.
+
+> **my-home has no login yet.** Anyone who reaches the address can control your devices and see your cameras. Until the login in [SECURITY_PLAN.md](SECURITY_PLAN.md) lands, put a [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) application in front of the hostname, with a policy that allows only your household's email addresses.
+
+1. In the Cloudflare dashboard, open **Zero Trust › Networks › Tunnels**, create a tunnel with the **Cloudflared** connector, and copy its token.
+2. Add a **public hostname** such as `home.example.com`, with service type **HTTP** and URL `my-home:8080`.
+3. Next to [docker-compose.yml](docker-compose.yml), put your `config.yaml` and `.env`, and a `cloudflared.env` containing `TUNNEL_TOKEN=<token>`. Set `app.url` in `config.yaml` to `https://home.example.com`.
+4. Run `docker compose up -d`.
+
+The Compose file runs both containers with a read-only filesystem, no Linux capabilities, and no published port. my-home believes the visitor's address in `CF-Connecting-IP` only from `cloudflared`'s fixed address. To reach my-home on your LAN as well, uncomment `ports` in the Compose file.
+
 ## Configuration
 
 The service reads `config.yaml` from the working directory by default. Use `--config` to select a different file. Environment variables with the `APP_` prefix override YAML values. The service also reads `.env` and `.env.local` to fill in unset variables.
@@ -174,7 +187,14 @@ The service reads `config.yaml` from the working directory by default. Use `--co
 | `APP_APP_ENV` | Application environment |
 | `APP_SERVER_PORT` | HTTP port |
 | `APP_LOGGING_LEVEL` | Log level |
-| `APP_UI_DEV_PROXY_URL` | Vite URL used in development mode |
+| `APP_UI_DEVPROXYURL` | Vite URL used in development mode |
+| `APP_SERVER_ALLOWEDHOSTS` | Extra host names the server answers to, comma-separated |
+| `APP_SERVER_CLIENTIPHEADER` | Header a proxy reports the visitor's address in, such as `CF-Connecting-IP` |
+| `APP_SERVER_TRUSTEDPROXIES` | Addresses or CIDR ranges of proxies whose header is believed, comma-separated |
+
+The server answers only to the host name in `app.url`, `localhost`, IP addresses, and private names ending in `.local`, `.home.arpa`, `.internal`, or `.localhost`. Any other host gets `421 Misdirected Request`, which stops a hostile web page from reaching my-home by [DNS rebinding](https://en.wikipedia.org/wiki/DNS_rebinding). Add other names you use, such as `myhome.lan`, to `server.allowedHosts`. `/livez` answers at any host name, for health checks.
+
+Every response tells the browser to load scripts and styles only from my-home, to refuse being shown in another site's frame, and to allow the microphone but not the camera or location. When `app.url` starts with `https://`, responses also ask browsers to use HTTPS from then on. API responses are never cached by Cloudflare or other shared caches.
 
 ## Repository layout
 

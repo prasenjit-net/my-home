@@ -1,0 +1,115 @@
+# Security plan
+
+my-home controls lights, covers (including garage doors), climate, and scripts, shows camera snapshots, and spends AI provider credit. Until now it has had no login: anyone who could reach port 8080 could do all of that. This plan puts my-home on the internet safely through Cloudflare Tunnel, with its own user accounts.
+
+It lands in four pull requests. **Do not route a public hostname to my-home until PR 2 is merged**, unless a Cloudflare Access application protects it in the meantime.
+
+## Already in place
+
+- Every route that changes something refuses requests from other sites (`http.CrossOriginProtection`). The voice WebSocket checks its origin.
+- Dashboards and tasks may act only on allowlisted services and entities. Dashboard pictures are limited to `dashboard.allowed_pictures`.
+- Request and response bodies are size-limited.
+- `.env` and the database are readable only by their owner and are not committed.
+- The image is distroless and runs as UID 65532. Release actions are pinned to commit SHAs, and the Docker Hub token is scoped to one repository.
+
+## PR 1: ready for the tunnel
+
+- **Host check.** The server answers only to `app.url`'s host, `localhost`, IP addresses, private names (`.local`, `.home.arpa`, `.internal`, `.localhost`), and `server.allowedHosts`. Other hosts get 421. This stops DNS rebinding, where a hostile page rebinds its own domain to a LAN address and passes the same-origin checks. IP addresses and private names cannot be registered in public DNS, so a wall tablet at `http://192.168.1.20:8080` keeps working. `/livez` answers at any host.
+- **Client address.** `middleware.RealIP`, which believed `X-Forwarded-For` from anyone, is replaced. `server.clientIPHeader` (`CF-Connecting-IP`) is believed only from `server.trustedProxies`. Login rate limits in PR 2 depend on this.
+- **Security headers.**
+  - A Content Security Policy that allows only same-origin scripts, styles, and connections, and blocks framing by other sites (`frame-ancestors 'none'`). It is left out in development, because Vite injects inline scripts.
+  - `nosniff`, `Referrer-Policy: same-origin`, and `X-Frame-Options: DENY`.
+  - A Permissions-Policy that allows the microphone but not the camera or location.
+  - HSTS when `app.url` is HTTPS.
+- **No shared caching.** API responses default to `Cache-Control: no-store`. Handlers that may be cached mark themselves `private`.
+- **Deployment.** `docker-compose.yml` runs my-home and `cloudflared` on a private network, read-only, with no capabilities and no published port. The tunnel token is kept in `cloudflared.env`, out of my-home's environment.
+
+## PR 2: login (server and UI together)
+
+The server half alone would lock the UI out, so both halves ship together.
+
+### Roles
+
+| | user | admin |
+| --- | --- | --- |
+| Dashboards: view, control within allowlists, cameras | ✓ | ✓ |
+| Agent, by text and voice, including tasks it creates | ✓ | ✓ |
+| Tasks: view, pause, resume, cancel | ✓ | ✓ |
+| Own account: change password, list and end sessions | ✓ | ✓ |
+| Manage users (PR 3) | | ✓ |
+
+### Data
+
+A new `internal/auth` package uses the same SQLite file as tasks, so one file still holds everything to back up. It keeps its own migration table.
+
+- `users`: `id`, `username` (unique, case-insensitive), `display_name`, `password_hash`, `role` (`admin` or `user`), `disabled`, `must_change_password`, `created_at`, `updated_at`, `password_changed_at`.
+- `sessions`: `id` (SHA-256 of the token; the token itself is never stored), `user_id`, `created_at`, `last_seen_at`, `expires_at`, `ip`, `user_agent`.
+
+### Login and sessions
+
+- Passwords are hashed with argon2id (`golang.org/x/crypto`) and must be at least 12 characters. A login for an unknown username still checks a dummy hash, so response time does not reveal which usernames exist.
+- The session cookie:
+  - is named `__Host-my_home_session`, and is HttpOnly, Secure, and SameSite=Lax. Lax rather than Strict, so links from notifications open signed in.
+  - stays valid while used at least every 30 days, for at most 90 days, so wall tablets stay signed in.
+- Changing a password, disabling a user, or changing their role ends that user's other sessions.
+- Failed logins back off per username and per client address. A Cloudflare WAF rate-limiting rule on `POST /api/auth/login` adds another limit.
+- The cross-origin check moves from individual routes to every non-GET request under `/api`, including login.
+
+### First admin
+
+The first admin is created only from the command line. A web page offering to create the first admin would let the first stranger to visit through the tunnel take the house.
+
+```bash
+my-home user add <name> --admin        # prompts for the password without echo
+my-home user reset-password <name>
+docker exec my-home my-home user add <name> --admin
+```
+
+Until an admin exists, the login page says which command to run.
+
+### API
+
+- Public: `POST /api/auth/login`, plus `/livez`.
+- Signed in:
+  - `GET /api/auth/me`
+  - `POST /api/auth/logout`
+  - `POST /api/auth/password`
+  - `GET /api/auth/sessions`
+  - `DELETE /api/auth/sessions/{id}`
+- Every other `/api` route, including the home stream, pictures, the voice WebSocket, the Agent, and tasks, sits behind `requireUser`.
+
+### Changes to existing code
+
+- The Agent's `my_home_agent` cookie is removed. Agent sessions, and the tasks they create, are owned by the signed-in user's ID. This affects `internal/agent/http.go` and `internal/voice/handler.go`. Existing tasks keep their old random owner IDs.
+- Agent and voice turns get a per-user rate limit.
+
+### UI
+
+- A `/login` page. An auth provider loads `/api/auth/me`, and any 401 response returns to login. Kiosk routes (`/d/:slug`) need a session too.
+- **Settings › Account**, to change the password and end sessions. Signing in with a temporary password goes straight here.
+
+## PR 3: user management
+
+- Admin API:
+  - `GET` and `POST /api/users`
+  - `PATCH /api/users/{id}` (role, display name, disabled)
+  - `POST /api/users/{id}/password`, which sets a temporary password
+  - `DELETE /api/users/{id}`
+  - `DELETE /api/users/{id}/sessions`
+- All of these sit behind `requireAdmin`.
+- No one can demote, disable, or delete the last active admin. Admins cannot delete themselves.
+- A **Users** page, listed in the navigation for admins only. It shows each user's role, status, and last activity, with create, edit, reset-password, disable, and delete actions. The server enforces the rules regardless of what the UI shows.
+- Each login and each change to a user is logged with the acting user and client address.
+
+## PR 4: tighten
+
+- Use a dedicated, non-admin Home Assistant user for `HOME_ASSISTANT_TOKEN`.
+- Narrow `dashboard.allowed_entities` from `*`. `cover.*` includes garage doors.
+- Add `govulncheck` and `npm audit` (or Trivy on the image) to CI. Have GoReleaser produce an SBOM and cosign-signed images; this needs `id-token: write`.
+
+## Decisions
+
+- **Usernames, not email addresses.** my-home sends no email. An admin sets a temporary password, and the user must change it on first login.
+- **Passwords first.** Passkeys can be added later as a second way to sign in.
+- **Both roles manage tasks.** Restricting pause, resume, and cancel to admins or to a task's owner would be a small change later.
+- **Login lives in my-home.** It does not rely on Cloudflare Access alone, so it still protects anyone who reaches port 8080 directly, such as on the LAN. Access is the stopgap until PR 2 lands, and can stay as an extra layer afterwards.

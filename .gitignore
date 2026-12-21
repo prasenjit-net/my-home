@@ -7,6 +7,7 @@ coverage.html
 .env
 .env.local
 .env.*.local
+cloudflared.env
 
 # Config overrides (keep config.yaml as the example default)
 config.local.yaml

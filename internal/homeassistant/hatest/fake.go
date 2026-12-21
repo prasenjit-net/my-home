@@ -46,6 +46,7 @@ type Server struct {
 	changed         chan struct{}
 	history         map[string][]HistoryState
 	historyQueries  []string
+	forecasts       map[string][]map[string]any
 }
 
 // HistoryState is one recorded state, as the history API returns it.
@@ -328,6 +329,7 @@ func (s *Server) service(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, call)
 	s.notifyLocked()
+	_, wantsResponse := r.URL.Query()["return_response"]
 	status := s.serviceStatus
 	if domain, ok := s.domainStatus[call.Domain]; ok {
 		status = domain
@@ -368,7 +370,36 @@ func (s *Server) service(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if call.Domain == "weather" && call.Service == "get_forecasts" {
+		// Home Assistant refuses this service without return_response.
+		if !wantsResponse {
+			http.Error(w, "service requires responses", http.StatusBadRequest)
+			return
+		}
+		id, _ := data["entity_id"].(string)
+		kind, _ := data["type"].(string)
+		forecast, ok := s.forecasts[id+" "+kind]
+		if !ok {
+			forecast = []map[string]any{}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"changed_states":   []any{},
+			"service_response": map[string]any{id: map[string]any{"forecast": forecast}},
+		})
+		return
+	}
 	_, _ = io.WriteString(w, "[]")
+}
+
+// SetForecast sets what weather.get_forecasts returns for an entity and a
+// kind of forecast, such as daily.
+func (s *Server) SetForecast(entityID, kind string, forecast []map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.forecasts == nil {
+		s.forecasts = map[string][]map[string]any{}
+	}
+	s.forecasts[entityID+" "+kind] = forecast
 }
 
 func targets(value any) []string {

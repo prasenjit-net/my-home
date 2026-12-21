@@ -45,6 +45,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	media := homeassistant.NewMediaHandler(deps.Home, cfg.Dashboard.AllowedPictures, logger)
 	r.Get("/home/entities/{entity_id}/picture", media.Picture)
 	r.Get("/home/entities/{entity_id}/history", media.History)
+	r.Get("/home/entities/{entity_id}/forecast", media.Forecast)
 	agentHandler := agent.New(agent.Options{
 		Provider: cfg.Agent.Provider, Model: cfg.Agent.Model, MCPServers: os.Getenv("AGENT_MCP_SERVERS"),
 		AppName: cfg.App.Name, Version: build.Version, Tasks: deps.Tasks, Logger: logger,
@@ -66,7 +67,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

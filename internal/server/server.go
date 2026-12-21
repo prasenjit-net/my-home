@@ -22,6 +22,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/prasenjit-net/my-home/internal/api"
+	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/homeassistant"
 	"github.com/prasenjit-net/my-home/internal/tasks"
@@ -48,6 +49,8 @@ type App struct {
 
 	home      *homeassistant.Client
 	store     *tasks.Store
+	users     *auth.Store
+	auth      *auth.Service
 	runtime   *tasks.Runtime
 	tasks     *tasks.Service
 	stopHome  context.CancelFunc
@@ -83,6 +86,17 @@ func (a *App) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("open task database: %w", err)
 	}
+	users, err := auth.OpenStore(ctx, a.cfg.Tasks.DatabasePath)
+	if err != nil {
+		store.Close()
+		return fmt.Errorf("open user database: %w", err)
+	}
+	authService, err := auth.NewService(auth.Options{Store: users, Logger: a.logger.With("component", "auth"), Now: a.options.Now})
+	if err != nil {
+		store.Close()
+		users.Close()
+		return err
+	}
 	homeCtx, stopHome := context.WithCancel(context.Background())
 	homeDone := make(chan struct{})
 	go func() {
@@ -112,8 +126,10 @@ func (a *App) Start(ctx context.Context) error {
 		stopHome()
 		<-homeDone
 		store.Close()
+		users.Close()
 		return fmt.Errorf("start task runtime: %w", err)
 	}
+	a.users, a.auth = users, authService
 	a.store, a.runtime, a.tasks, a.stopHome, a.homeDone, a.isStarted = store, runtime, service, stopHome, homeDone, true
 	return nil
 }
@@ -136,7 +152,7 @@ func (a *App) Stop(ctx context.Context) error {
 	runtimeErr := a.runtime.Stop(ctx)
 	a.stopHome()
 	<-a.homeDone
-	return errors.Join(runtimeErr, a.store.Close())
+	return errors.Join(runtimeErr, a.store.Close(), a.users.Close())
 }
 
 func (a *App) Handler() http.Handler {
@@ -151,7 +167,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(a.hosts.Handler)
 	r.Use(securityHeaders(a.cfg, devProxy))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Stopping: a.stopping}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Stopping: a.stopping}))
 
 	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

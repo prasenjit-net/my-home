@@ -78,7 +78,7 @@ func TestAgentRevisesTaskAfterDryRun(t *testing.T) {
 		} `json:"revisions"`
 	}
 	h.decode(h.request(http.MethodGet, "/api/tasks/"+id+"/revisions", ""), http.StatusOK, &history)
-	if len(history.Revisions) != 2 || history.Revisions[0].CreatedBy != "this browser" || history.Revisions[1].CreatedBy != "another browser" ||
+	if len(history.Revisions) != 2 || history.Revisions[0].CreatedBy != "you" || history.Revisions[1].CreatedBy != "someone else" ||
 		history.Revisions[0].Note != "two hours instead" {
 		t.Fatalf("history = %+v", history)
 	}

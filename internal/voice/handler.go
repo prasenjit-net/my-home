@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/prasenjit-net/my-home/internal/agent"
+	"github.com/prasenjit-net/my-home/internal/auth"
 )
 
 const (
@@ -91,7 +92,8 @@ func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, problem, http.StatusServiceUnavailable)
 		return
 	}
-	owner, session := agent.ReadOwner(r), r.URL.Query().Get("session")
+	user, _ := auth.UserFrom(r.Context())
+	owner, session := user.ID, r.URL.Query().Get("session")
 	if !h.agent.HasSession(owner, session) {
 		http.Error(w, "Start an agent session before talking to it.", http.StatusNotFound)
 		return

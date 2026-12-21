@@ -144,6 +144,7 @@ func (h *harness) start() {
 	}
 	h.app, h.router = app, app.Handler()
 	h.t.Cleanup(func() { app.Stop(context.Background()) })
+	h.cookie = signIn(h.t, app, h.router)
 	h.eventually("Home Assistant sync", app.home.Synced)
 }
 
@@ -196,11 +197,6 @@ func (h *harness) openSession() string {
 	response := h.request(http.MethodPost, "/api/agent/sessions", "")
 	var session struct{ ID string }
 	h.decode(response, http.StatusCreated, &session)
-	for _, cookie := range response.Result().Cookies() {
-		if cookie.Name == "my_home_agent" {
-			h.cookie = cookie
-		}
-	}
 	return session.ID
 }
 
@@ -257,7 +253,7 @@ func TestFirstSliceDelayedTaskSurvivesClosedChatAndRestart(t *testing.T) {
 
 	var list taskList
 	h.decode(h.request(http.MethodGet, "/api/tasks", ""), http.StatusOK, &list)
-	if len(list.Tasks) != 1 || list.Tasks[0].State != "active" || list.Tasks[0].CreatedBy != "this browser" {
+	if len(list.Tasks) != 1 || list.Tasks[0].State != "active" || list.Tasks[0].CreatedBy != "you" {
 		t.Fatalf("tasks = %+v", list)
 	}
 	taskID := list.Tasks[0].ID
@@ -396,7 +392,7 @@ func TestTaskRoutesRequireSameOriginForMutations(t *testing.T) {
 		CreatedBy string `json:"created_by"`
 	}
 	h.decode(h.request(http.MethodPost, "/api/tasks/"+created.Task.ID+"/pause", ""), http.StatusOK, &paused)
-	if paused.State != "paused" || paused.CreatedBy != "another browser" {
+	if paused.State != "paused" || paused.CreatedBy != "someone else" {
 		t.Fatalf("pause = %+v", paused)
 	}
 	h.decode(h.request(http.MethodPost, "/api/tasks/"+created.Task.ID+"/pause", ""), http.StatusConflict, nil)

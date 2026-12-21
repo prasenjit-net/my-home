@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/prasenjit-net/my-home/internal/agent"
+	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/homeassistant"
 	"github.com/prasenjit-net/my-home/internal/tasks"
@@ -21,6 +22,10 @@ import (
 type Dependencies struct {
 	Home  *homeassistant.Client
 	Tasks *tasks.Service
+	// Auth signs people in. Every route but /api/auth/login and
+	// /api/auth/me needs a session, and refuses all requests while Auth
+	// is nil.
+	Auth *auth.Service
 	// Stopping is closed when the server begins shutting down, which ends
 	// long-lived streams so the shutdown does not wait for them.
 	Stopping <-chan struct{}
@@ -39,6 +44,22 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			next.ServeHTTP(w, r)
 		})
 	})
+	// Refuse writes from other sites' pages on every route, sign-in included.
+	r.Use(http.NewCrossOriginProtection().Handler)
+	authHandler := auth.NewHandler(deps.Auth, logger)
+	r.Route("/auth", authHandler.Mount)
+	// Browsers fetch a web app manifest without cookies, and it holds only
+	// what its query names, so it needs no session.
+	r.Get("/dashboards/manifest", dashboardManifest)
+	r.Group(func(r chi.Router) {
+		r.Use(authHandler.RequireUser)
+		mountProtected(r, cfg, logger, build, deps)
+	})
+	logger.Debug("api router initialized")
+	return r
+}
+
+func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build version.Info, deps Dependencies) {
 	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
 	stream := homeassistant.NewStreamHandler(deps.Home, logger, homeassistant.StreamOptions{
@@ -62,8 +83,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), agentHandler, logger)
 	r.Get("/voice/status", voiceHandler.Status)
 	r.Get("/voice/conversation", voiceHandler.Conversation)
-	mountTasks(r, deps.Tasks)
-	r.Get("/dashboards/manifest", dashboardManifest)
+	mountTasks(r, deps.Tasks, deps.Auth)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
@@ -75,11 +95,8 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})
-
-	logger.Debug("api router initialized")
-	return r
 }

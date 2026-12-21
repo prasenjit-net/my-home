@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/prasenjit-net/my-home/internal/config"
+	"github.com/prasenjit-net/my-home/internal/requestctx"
 	"github.com/prasenjit-net/my-home/internal/version"
 )
 
@@ -65,7 +66,8 @@ func TestHandlerRefusesUnknownHosts(t *testing.T) {
 		status       int
 	}{
 		{"example.com", "/", http.StatusOK},
-		{"192.168.1.20:8080", "/api/health", http.StatusOK},
+		// Past the host check, the API asks for a session.
+		{"192.168.1.20:8080", "/api/health", http.StatusServiceUnavailable},
 		{"rebound.attacker.test", "/", http.StatusMisdirectedRequest},
 		{"rebound.attacker.test", "/api/health", http.StatusMisdirectedRequest},
 		{"rebound.attacker.test", "/livez", http.StatusOK},
@@ -186,5 +188,28 @@ func TestSecurityHeaders(t *testing.T) {
 func TestContentSecurityPolicyIgnoresUnusualHosts(t *testing.T) {
 	if csp := contentSecurityPolicy("evil.test;script-src *"); strings.Contains(csp, "evil") || !strings.Contains(csp, "connect-src 'self';") {
 		t.Errorf("policy %q should not carry the host", csp)
+	}
+}
+
+func TestClientIPMarksHTTPSOnlyFromTrustedProxies(t *testing.T) {
+	resolver, _ := newClientIP(config.ServerConfig{ClientIPHeader: "CF-Connecting-IP", TrustedProxies: []string{"172.30.0.2"}})
+	var https bool
+	handler := resolver.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { https = requestctx.IsHTTPS(r) }))
+	for _, tt := range []struct {
+		peer, name, value string
+		want              bool
+	}{
+		{"172.30.0.2:5000", "X-Forwarded-Proto", "https", true},
+		{"172.30.0.2:5000", "CF-Visitor", `{"scheme":"https"}`, true},
+		{"172.30.0.2:5000", "X-Forwarded-Proto", "http", false},
+		{"192.168.1.50:5000", "X-Forwarded-Proto", "https", false},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = tt.peer
+		req.Header.Set(tt.name, tt.value)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		if https != tt.want {
+			t.Errorf("%s from %s: HTTPS = %v, want %v", tt.name, tt.peer, https, tt.want)
+		}
 	}
 }

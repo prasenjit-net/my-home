@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/prasenjit-net/my-home/internal/agent"
+	"github.com/prasenjit-net/my-home/internal/auth"
 )
 
 const testKey = "test-key"
@@ -134,7 +135,7 @@ type fakeAgent struct {
 func (a *fakeAgent) SetupError() string { return a.setupErr }
 
 func (a *fakeAgent) HasSession(owner, id string) bool {
-	return owner == "owner-cookie-value-0123456789" && id == "session-1"
+	return owner == "usr_owner" && id == "session-1"
 }
 
 func (a *fakeAgent) Reply(ctx context.Context, owner, id, text string) (agent.Message, error) {
@@ -157,15 +158,14 @@ func newConversationServer(t *testing.T, assistant *fakeAgent) (*httptest.Server
 	handler := New(testKey, assistant, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	handler.liveURL = "ws" + strings.TrimPrefix(upstream.URL, "http") + "/live"
 	handler.ttsURL = upstream.URL + "/tts"
-	server := httptest.NewServer(http.HandlerFunc(handler.Conversation))
+	server := httptest.NewServer(signedIn("usr_owner", handler.Conversation))
 	t.Cleanup(server.Close)
 	return server, gemini
 }
 
 func dialConversation(t *testing.T, ctx context.Context, server *httptest.Server) *websocket.Conn {
 	t.Helper()
-	header := http.Header{"Cookie": {"my_home_agent=owner-cookie-value-0123456789"}}
-	browser, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"?session=session-1", &websocket.DialOptions{HTTPHeader: header})
+	browser, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"?session=session-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,22 +274,21 @@ func TestConversationIgnoresSilenceAndInterruptsAnswers(t *testing.T) {
 func TestConversationRequiresSetupAndSession(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cases := []struct {
-		name   string
-		key    string
-		agent  *fakeAgent
-		cookie string
-		want   int
+		name  string
+		key   string
+		agent *fakeAgent
+		user  string
+		want  int
 	}{
-		{"no Gemini key", "", &fakeAgent{}, "owner-cookie-value-0123456789", http.StatusServiceUnavailable},
-		{"agent not set up", testKey, &fakeAgent{setupErr: "Set OPENAI_API_KEY."}, "owner-cookie-value-0123456789", http.StatusServiceUnavailable},
-		{"another owner's session", testKey, &fakeAgent{}, "someone-else-entirely-00000000", http.StatusNotFound},
+		{"no Gemini key", "", &fakeAgent{}, "usr_owner", http.StatusServiceUnavailable},
+		{"agent not set up", testKey, &fakeAgent{setupErr: "Set OPENAI_API_KEY."}, "usr_owner", http.StatusServiceUnavailable},
+		{"another owner's session", testKey, &fakeAgent{}, "usr_someone_else", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/api/voice/conversation?session=session-1", nil)
-			request.AddCookie(&http.Cookie{Name: "my_home_agent", Value: tc.cookie})
 			response := httptest.NewRecorder()
-			New(tc.key, tc.agent, logger).Conversation(response, request)
+			signedIn(tc.user, New(tc.key, tc.agent, logger).Conversation)(response, request)
 			if response.Code != tc.want {
 				t.Errorf("status = %d, want %d", response.Code, tc.want)
 			}
@@ -311,5 +310,13 @@ func TestSpeakableReadsLikeSpeech(t *testing.T) {
 	got := speakable(long)
 	if !strings.HasSuffix(got, "sentence. The rest is in the Agent page.") || len([]rune(got)) > maxSpokenRunes+40 {
 		t.Errorf("long reply spoken as %q", got)
+	}
+}
+
+// signedIn serves handler as the user id, as auth.RequireUser would after
+// sign-in.
+func signedIn(id string, handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r.WithContext(auth.WithUser(r.Context(), auth.User{ID: id}, "session")))
 	}
 }

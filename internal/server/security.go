@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/prasenjit-net/my-home/internal/config"
+	"github.com/prasenjit-net/my-home/internal/requestctx"
 )
 
 // privateSuffixes are special-use names that no one can register in public
@@ -138,6 +139,13 @@ func (c *clientIP) resolve(peer netip.Addr, header string) netip.Addr {
 	return peer
 }
 
+// forwardedHTTPS reports whether a proxy says the browser used HTTPS.
+// Cloudflare sends both headers.
+func forwardedHTTPS(header http.Header) bool {
+	return strings.EqualFold(header.Get("X-Forwarded-Proto"), "https") ||
+		strings.Contains(strings.ReplaceAll(header.Get("CF-Visitor"), " ", ""), `"scheme":"https"`)
+}
+
 func (c *clientIP) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -145,7 +153,11 @@ func (c *clientIP) Handler(next http.Handler) http.Handler {
 			host = r.RemoteAddr
 		}
 		if peer, err := netip.ParseAddr(host); err == nil {
-			r.RemoteAddr = c.resolve(peer.Unmap(), r.Header.Get(c.header)).String()
+			peer = peer.Unmap()
+			r.RemoteAddr = c.resolve(peer, r.Header.Get(c.header)).String()
+			if c.isTrusted(peer) && forwardedHTTPS(r.Header) {
+				r = requestctx.WithHTTPS(r)
+			}
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -12,6 +12,7 @@ export default function DashboardViewPage() {
   const dashboard = findDashboard(slug)
   const [search] = useSearchParams()
   const kiosk = search.has('kiosk')
+  const demo = dashboard?.demo ?? (search.has('demo') ? dashboard?.preview : undefined)
 
   useEffect(() => {
     document.title = dashboard ? dashboard.title : 'Dashboard not found'
@@ -45,7 +46,7 @@ export default function DashboardViewPage() {
   const Dashboard = dashboard.component
   return (
     <KioskContext.Provider value={{ enabled: kiosk, options: dashboard.kiosk }}>
-      <HomeProvider key={dashboard.slug} follow={dashboard.follow} demo={dashboard.demo}>
+      <HomeProvider key={`${dashboard.slug}${demo ? ' demo' : ''}`} follow={dashboard.follow} demo={demo}>
         <Suspense
           fallback={
             <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">

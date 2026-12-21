@@ -1,4 +1,5 @@
 import { API_BASE, handleResponse } from '../services/api'
+import type { ForecastEntry, ForecastKind } from './media'
 import type {
   Entity,
   HassState,
@@ -58,6 +59,8 @@ export class HomeStore {
   serviceHandler?: (domain: string, service: string, data: ServiceData) => Promise<void>
   /** Replaces the server's history for demo pages. */
   demoHistory?: (entityId: string, hours: number) => [number, number][]
+  /** Replaces the server's weather forecasts for demo pages. */
+  demoForecast?: (entityId: string, kind: ForecastKind) => ForecastEntry[]
 
   // Entities
 

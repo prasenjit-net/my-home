@@ -104,6 +104,10 @@ Dashboards show your home live and let you control it. Each opens full-screen at
 
 Dashboards are written in code, not configured in the UI. To add one, write a component in `ui/src/dashboards/` and list it in `ui/src/dashboards/index.ts`. Inside it, `useEntity('light.kitchen')` returns that entity live, and `useCallService()` changes it. The page streams only the entities its components use, so a dashboard never lists them separately. **All entities** (`/d/entities`) lists every entity, which helps when looking up IDs. **Downstairs** (`/d/downstairs`) and **Upstairs** (`/d/upstairs`) are the dashboards for each floor, and models for others.
 
+**Climate** (`/d/climate`) is drawn as one scene rather than tiles. The two thermostats and the office space heater sit over a sky that follows `sun.sun` and the Open-Meteo weather: sunrise and dusk colours, clouds, rain, snow, fog, and lightning. The scene also shows what the heating is doing. A zone's windows in the drawn house glow amber while it heats and icy blue while it cools. The chimney smokes while any zone heats, and snow settles when it snows or freezes. On a computer or a tablet on its side, both thermostats get a dial, with the house between them. On an upright tablet or a phone, you swipe between zones, or tap one in the zones tray. Tablets fit the page on one screen; phones scroll. The zones and entities are listed at the top of `ui/src/dashboards/climate/zones.ts`.
+
+Add `?demo` to try a dashboard against a pretend home instead of Home Assistant, if it has one (`preview` in `ui/src/dashboards/index.ts`). On the Climate dashboard, preview any weather with `weather=` (a Home Assistant condition, such as `snowy`), `time=HH:MM`, `temp=`, and `wind=`, as in `/d/climate?demo&weather=lightning-rainy&time=20:00`.
+
 ```tsx
 const kitchen = useEntity('light.kitchen')
 const callService = useCallService()

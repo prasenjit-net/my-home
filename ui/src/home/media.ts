@@ -25,6 +25,33 @@ export function pictureUrl(entityId: string, picture: string | undefined, versio
 /** [unix milliseconds, value] pairs, oldest first. */
 export type HistoryPoints = [number, number][]
 
+/** One stretch of a weather forecast. Integrations leave out what they do
+ * not know. See internal/homeassistant/forecast.go. */
+export interface ForecastEntry {
+  datetime: string
+  condition?: string
+  temperature?: number
+  templow?: number
+  apparent_temperature?: number
+  precipitation?: number
+  precipitation_probability?: number
+  humidity?: number
+  wind_speed?: number
+  wind_gust_speed?: number
+  wind_bearing?: number
+  cloud_coverage?: number
+  is_daytime?: boolean
+}
+
+export type ForecastKind = 'daily' | 'hourly' | 'twice_daily'
+
+export async function fetchForecast(entityId: string, kind: ForecastKind, signal?: AbortSignal): Promise<ForecastEntry[]> {
+  const response = await fetch(`${API_BASE}/home/entities/${entityId}/forecast?type=${kind}`, { signal })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const body = (await response.json()) as { forecast?: ForecastEntry[] }
+  return body.forecast ?? []
+}
+
 export async function fetchHistory(entityId: string, hours: number, signal?: AbortSignal): Promise<HistoryPoints> {
   const response = await fetch(`${API_BASE}/home/entities/${entityId}/history?hours=${hours}`, { signal })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)

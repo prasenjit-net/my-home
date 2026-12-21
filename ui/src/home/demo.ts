@@ -1,3 +1,4 @@
+import type { ForecastEntry } from './media'
 import type { HomeStore } from './store'
 import type { HassState, ServiceData } from './types'
 
@@ -37,6 +38,38 @@ export function startDemo(store: HomeStore, states: HassState[]) {
       const wave = Math.sin((index / steps) * Math.PI * 2 + seed) * 0.25
       return [at, Math.max(0, current * (1 + wave + (random() - 0.5) * 0.15))]
     })
+  }
+
+  // A forecast around the weather entity's temperature: a daily swing, the
+  // same each time.
+  store.demoForecast = (id, kind) => {
+    const weather = store.getEntity(id)
+    const base = num(weather?.attributes.temperature, 8)
+    const condition = weather?.state ?? 'cloudy'
+    const conditions = [condition, condition, 'cloudy', 'partlycloudy', 'sunny', 'partlycloudy', condition]
+    const start = new Date()
+    if (kind === 'hourly') {
+      start.setMinutes(0, 0, 0)
+      return Array.from({ length: 24 }, (_, index): ForecastEntry => {
+        const at = new Date(start.getTime() + (index + 1) * 3600000)
+        const swing = -Math.cos(((at.getHours() - 3) / 24) * Math.PI * 2) * 3
+        return {
+          datetime: at.toISOString(),
+          condition: index < 6 ? condition : conditions[Math.floor(index / 4) % conditions.length],
+          temperature: Math.round((base + swing) * 10) / 10,
+          apparent_temperature: Math.round((base + swing - 2.5) * 10) / 10,
+          precipitation_probability: /rain|snow|pouring|lightning|hail/.test(condition) ? 70 - index * 2 : 5,
+          humidity: 80,
+        }
+      })
+    }
+    start.setHours(12, 0, 0, 0)
+    return Array.from({ length: 7 }, (_, index): ForecastEntry => ({
+      datetime: new Date(start.getTime() + index * 86400000).toISOString(),
+      condition: conditions[index % conditions.length],
+      temperature: base + 4 - (index % 3),
+      templow: base - 5 + (index % 2),
+    }))
   }
 
   // Power readings drift, so live tiles and trend lines move.
@@ -79,6 +112,7 @@ export function startDemo(store: HomeStore, states: HassState[]) {
     clearInterval(drift)
     store.serviceHandler = undefined
     store.demoHistory = undefined
+    store.demoForecast = undefined
     for (const timer of timers) {
       clearTimeout(timer)
     }
@@ -133,15 +167,19 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
       attributes.current_position = position
       return next(position > 0 ? 'open' : 'closed')
     }
-    case 'climate.set_temperature':
+    case 'climate.set_temperature': {
       if ('temperature' in fields) attributes.temperature = num(fields.temperature, num(attributes.temperature, 20))
-      return next(typeof fields.hvac_mode === 'string' ? fields.hvac_mode : current.state)
+      const mode = typeof fields.hvac_mode === 'string' ? fields.hvac_mode : current.state
+      attributes.hvac_action = climateAction(mode, attributes)
+      return next(mode)
+    }
     case 'climate.set_hvac_mode': {
       const mode = String(fields.hvac_mode)
-      const temperature = num(attributes.temperature, 20)
-      const room = num(attributes.current_temperature, 20)
-      attributes.hvac_action =
-        mode === 'off' ? 'off' : mode === 'heat' && room < temperature ? 'heating' : mode === 'cool' && room > temperature ? 'cooling' : 'idle'
+      // A thermostat turned on from off picks up a setpoint.
+      if (mode !== 'off' && typeof attributes.temperature !== 'number' && attributes.target_temp_low === undefined) {
+        attributes.temperature = Math.round(num(attributes.current_temperature, 20))
+      }
+      attributes.hvac_action = climateAction(mode, attributes)
       return next(mode)
     }
     case 'media_player.media_play_pause':
@@ -164,4 +202,16 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
     default:
       throw new Error(`The demo home does not simulate ${domain}.${service}.`)
   }
+}
+
+/** What a pretend thermostat would be doing in a mode, from its room and
+ * setpoint. */
+function climateAction(mode: string, attributes: Record<string, unknown>) {
+  const temperature = num(attributes.temperature, 20)
+  const room = num(attributes.current_temperature, 20)
+  if (mode === 'off') return 'off'
+  if ((mode === 'heat' || mode === 'heat_cool' || mode === 'auto') && room < temperature) return 'heating'
+  if ((mode === 'cool' || mode === 'heat_cool' || mode === 'auto') && room > temperature) return 'cooling'
+  if (mode === 'fan_only') return 'fan'
+  return 'idle'
 }

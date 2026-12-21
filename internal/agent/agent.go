@@ -13,11 +13,15 @@ import (
 )
 
 const (
-	maxToolRounds = 5
-	maxToolCalls  = 8
+	maxToolRounds = 8
+	maxToolCalls  = 16
 	maxHistory    = 256 << 10
 	maxToolOutput = 12 << 10
 )
+
+// toolLimitOutput answers the calls left over when a turn runs out of tool
+// budget. The model then answers without tools.
+const toolLimitOutput = "Not run: this turn reached its tool-call limit. Answer now without tools: say briefly what was done and what is left, and that the user can say continue."
 
 var (
 	errToolLimit    = errors.New("agent tool-call limit reached")
@@ -25,13 +29,19 @@ var (
 )
 
 type model interface {
-	complete(context.Context, []conversationItem, []toolDefinition) (completion, error)
+	// complete asks for the next step. With useTools false the model must
+	// answer in text, though tools are still described: the history may
+	// contain earlier calls to them.
+	complete(ctx context.Context, history []conversationItem, tools []toolDefinition, useTools bool) (completion, error)
 }
 
 // The agent owns user messages and tool outputs. The adapter owns the opaque
 // model items needed to replay assistant messages, tool calls, and reasoning.
 type conversationItem struct {
-	userText    string
+	userText string
+	// spoken marks a user message that came from the voice conversation: the
+	// model is asked to answer it briefly, in words meant to be heard.
+	spoken      bool
 	callID      string
 	toolOutput  string
 	modelOutput json.RawMessage
@@ -70,6 +80,7 @@ type toolActivity struct {
 type chatMessage struct {
 	Role    string         `json:"role"`
 	Text    string         `json:"text"`
+	Spoken  bool           `json:"spoken,omitempty"`
 	Tools   []toolActivity `json:"tools,omitempty"`
 	Notices []string       `json:"notices,omitempty"`
 }
@@ -84,8 +95,8 @@ type agent struct {
 // run answers one user message. On error it returns a nil history, unless a
 // mutating tool committed a change: then it returns the history so far, with
 // every tool call answered, and a reply naming what was saved.
-func (a *agent) run(ctx context.Context, previous []conversationItem, text string) ([]conversationItem, chatMessage, error) {
-	history := append(previous, conversationItem{userText: text})
+func (a *agent) run(ctx context.Context, previous []conversationItem, text string, spoken bool) ([]conversationItem, chatMessage, error) {
+	history := append(previous, conversationItem{userText: text, spoken: spoken})
 	if exceedsHistory(history) {
 		return nil, chatMessage{}, errHistoryLimit
 	}
@@ -112,7 +123,7 @@ func (a *agent) run(ctx context.Context, previous []conversationItem, text strin
 		return history, reply, err
 	}
 	for round := 0; round <= maxToolRounds; round++ {
-		result, err := a.model.complete(ctx, history, definitions)
+		result, err := a.model.complete(ctx, history, definitions, true)
 		if err != nil {
 			return fail(err, nil, "")
 		}
@@ -125,7 +136,23 @@ func (a *agent) run(ctx context.Context, previous []conversationItem, text strin
 			return history, reply, nil
 		}
 		if round == maxToolRounds || len(reply.Tools)+len(result.calls) > maxToolCalls {
-			return fail(errToolLimit, result.calls, "the tool-call limit was reached.")
+			// Out of tool budget: answer the pending calls as not run and ask
+			// once more, with no tools, so the user hears what was done and
+			// what is left instead of a bare error.
+			for _, call := range result.calls {
+				history = append(history, conversationItem{callID: call.id, toolOutput: toolLimitOutput})
+			}
+			wrap, err := a.model.complete(ctx, history, definitions, false)
+			if err != nil || wrap.text == "" || len(wrap.calls) > 0 {
+				return fail(errToolLimit, nil, "")
+			}
+			history = append(history, wrap.items...)
+			if exceedsHistory(history) {
+				return fail(errHistoryLimit, nil, "")
+			}
+			reply.Text = wrap.text
+			reply.Notices = append(reply.Notices, "The agent reached its tool-call limit for this turn. Say “continue” to let it carry on.")
+			return history, reply, nil
 		}
 
 		for i, call := range result.calls {

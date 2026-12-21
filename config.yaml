@@ -25,3 +25,9 @@ tasks:
   allowed_entities: ["light.*", "climate.*"]
   late_grace: 15m
   shutdown_drain: 10s
+
+agent:
+  # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY.
+  provider: openai
+  # Leave empty for OPENAI_MODEL or ANTHROPIC_MODEL, or the provider's default.
+  model: ""

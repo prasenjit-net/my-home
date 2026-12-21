@@ -2,8 +2,6 @@ package config
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
@@ -11,11 +9,37 @@ import (
 )
 
 type Config struct {
-	App     AppConfig     `mapstructure:"app" yaml:"app"`
-	Server  ServerConfig  `mapstructure:"server" yaml:"server"`
-	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
-	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
-	Tasks   TasksConfig   `mapstructure:"tasks" yaml:"tasks"`
+	App       AppConfig       `mapstructure:"app" yaml:"app"`
+	Server    ServerConfig    `mapstructure:"server" yaml:"server"`
+	Logging   LoggingConfig   `mapstructure:"logging" yaml:"logging"`
+	UI        UIConfig        `mapstructure:"ui" yaml:"ui"`
+	Tasks     TasksConfig     `mapstructure:"tasks" yaml:"tasks"`
+	Dashboard DashboardConfig `mapstructure:"dashboard" yaml:"dashboard"`
+	Agent     AgentConfig     `mapstructure:"agent" yaml:"agent"`
+}
+
+// DashboardConfig limits what dashboards may control. A pattern is an exact
+// name, or a prefix ending in *: "light.*" matches a domain, "*" everything.
+type DashboardConfig struct {
+	AllowedActions  []string `mapstructure:"allowed_actions" yaml:"allowed_actions"`
+	AllowedEntities []string `mapstructure:"allowed_entities" yaml:"allowed_entities"`
+	// AllowedPictures lists the entities whose pictures, such as camera
+	// snapshots and album art, dashboards may show.
+	AllowedPictures []string `mapstructure:"allowed_pictures" yaml:"allowed_pictures"`
+	// AllowedScripts lists the scripts dashboards may start and stop. A
+	// script can do anything, so name each one: patterns in AllowedActions
+	// and AllowedEntities do not reach them.
+	AllowedScripts []string `mapstructure:"allowed_scripts" yaml:"allowed_scripts"`
+}
+
+// AgentConfig chooses the model behind the Agent. API keys stay in the
+// environment: OPENAI_API_KEY or ANTHROPIC_API_KEY.
+type AgentConfig struct {
+	// Provider is openai or anthropic.
+	Provider string `mapstructure:"provider" yaml:"provider"`
+	// Model overrides OPENAI_MODEL or ANTHROPIC_MODEL, and the provider's
+	// default model, when set.
+	Model string `mapstructure:"model" yaml:"model"`
 }
 
 type AppConfig struct {
@@ -85,6 +109,16 @@ func Default() Config {
 			LateGrace:            15 * time.Minute,
 			ShutdownDrain:        10 * time.Second,
 		},
+		Dashboard: DashboardConfig{
+			AllowedActions: []string{
+				"light.*", "switch.*", "fan.*", "cover.*", "climate.*", "media_player.*",
+				"input_boolean.*", "scene.turn_on",
+			},
+			AllowedEntities: []string{"*"},
+			AllowedPictures: []string{"*"},
+			AllowedScripts:  []string{},
+		},
+		Agent: AgentConfig{Provider: "openai"},
 	}
 }
 
@@ -118,6 +152,12 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("tasks.allowed_notifications", defaults.Tasks.AllowedNotifications)
 	v.SetDefault("tasks.late_grace", defaults.Tasks.LateGrace)
 	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
+	v.SetDefault("dashboard.allowed_actions", defaults.Dashboard.AllowedActions)
+	v.SetDefault("dashboard.allowed_entities", defaults.Dashboard.AllowedEntities)
+	v.SetDefault("dashboard.allowed_pictures", defaults.Dashboard.AllowedPictures)
+	v.SetDefault("dashboard.allowed_scripts", defaults.Dashboard.AllowedScripts)
+	v.SetDefault("agent.provider", defaults.Agent.Provider)
+	v.SetDefault("agent.model", defaults.Agent.Model)
 }
 
 func Load(v *viper.Viper) (Config, error) {
@@ -128,85 +168,3 @@ func Load(v *viper.Viper) (Config, error) {
 
 	return cfg, nil
 }
-
-func InitProject(dir string, force bool) error {
-	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
-		return fmt.Errorf("create data directory: %w", err)
-	}
-
-	files := map[string]string{
-		filepath.Join(dir, "config.yaml"):  DefaultConfigYAML,
-		filepath.Join(dir, ".env.example"): DefaultEnvExample,
-		filepath.Join(dir, ".env"):         DefaultEnvExample,
-	}
-
-	for path, contents := range files {
-		if !force {
-			if _, err := os.Stat(path); err == nil {
-				continue
-			}
-		}
-		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
-		}
-	}
-
-	keepFile := filepath.Join(dir, "data", ".gitkeep")
-	if force || !fileExists(keepFile) {
-		if err := os.WriteFile(keepFile, []byte{}, 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", keepFile, err)
-		}
-	}
-
-	return nil
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-const DefaultConfigYAML = `app:
-  name: my-home
-  env: development
-  url: http://localhost:8080
-  description: A personal project for home automation, an AI assistant, and voice conversations.
-
-server:
-  host: 0.0.0.0
-  port: 8080
-  readTimeout: 15s
-  writeTimeout: 15s
-  idleTimeout: 60s
-  shutdownTimeout: 10s
-
-logging:
-  level: info
-  format: text
-
-ui:
-  devProxyURL: http://localhost:5173
-
-tasks:
-  database_path: data/my-home.db
-  allowed_actions: [light.turn_on, light.turn_off, climate.set_temperature]
-  allowed_entities: ["light.*", "climate.*"]
-  allowed_notifications: [notify.persistent_notification, "notify.mobile_app_*"]
-  late_grace: 15m
-  shutdown_drain: 10s
-`
-
-const DefaultEnvExample = `APP_APP_ENV=development
-APP_APP_NAME=my-home
-APP_SERVER_HOST=0.0.0.0
-APP_SERVER_PORT=8080
-APP_LOGGING_LEVEL=debug
-APP_LOGGING_FORMAT=text
-APP_UI_DEV_PROXY_URL=http://localhost:5173
-GEMINI_API_KEY=
-HOME_ASSISTANT_URL=
-HOME_ASSISTANT_TOKEN=
-OPENAI_API_KEY=
-OPENAI_MODEL=
-AGENT_MCP_SERVERS=[]
-`

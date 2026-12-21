@@ -1,0 +1,972 @@
+/* The Lights dashboard: the house over the sky, and the controls around it. */
+
+.dash.lights-dash {
+  padding: 0;
+  background: rgb(5 8 26);
+}
+
+.lights {
+  --u: clamp(10px, 1.4vmin, 16px);
+  --glass: linear-gradient(155deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.05) 60%, rgb(255 255 255 / 0.08));
+  --glass-edge: rgb(255 255 255 / 0.2);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.26), 0 24px 60px -28px rgb(0 0 10 / 0.7);
+  --panel-width: min(400px, 34vw);
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color: white;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Under a bright sky the glass darkens, to keep white text legible. */
+.lights[data-bright='true'] {
+  --glass: linear-gradient(155deg, rgb(10 20 40 / 0.42), rgb(10 20 40 / 0.3) 60%, rgb(10 20 40 / 0.36));
+  --glass-edge: rgb(255 255 255 / 0.24);
+}
+
+.lights[data-bright='true'] :is(.scene-header, .scene-weather) {
+  text-shadow: 0 1px 10px rgb(0 10 30 / 0.45);
+}
+
+.lights[data-bright='true'] .scene-hours {
+  background: rgb(10 20 40 / 0.32);
+}
+
+.lights-glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+
+.lights-sky,
+.lights-front {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lights-sky {
+  z-index: 0;
+}
+
+.lights-front {
+  z-index: 2;
+}
+
+/* The house */
+
+.lights-stage {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lights-house {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lights-zoom {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.lights-glow {
+  transition: opacity 0.9s ease;
+}
+
+.lights-room rect,
+.lights-room path {
+  transition: fill 1.5s ease, opacity 1s ease;
+}
+
+/* On phones, the rooms of other floors step back. */
+.lights-floor {
+  transition: opacity 0.6s ease;
+}
+
+.lights-floor[data-dim='true'] {
+  opacity: 0.4;
+}
+
+.lights-twinkle {
+  animation: lights-twinkle 2.2s ease-in-out infinite;
+}
+
+@keyframes lights-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.lights-target {
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.lights-target-area {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 3;
+  transition: stroke 0.3s ease, fill 0.3s ease;
+}
+
+.lights-target:hover .lights-target-area {
+  stroke: rgb(255 255 255 / 0.3);
+}
+
+.lights-target:focus-visible .lights-target-area,
+.lights-target[data-selected='true'] .lights-target-area {
+  stroke: rgb(255 255 255 / 0.9);
+  fill: rgb(255 255 255 / 0.05);
+}
+
+.lights-target[data-holding='true'] .lights-target-area {
+  fill: rgb(255 255 255 / 0.14);
+}
+
+.lights-label rect {
+  fill: rgb(6 10 24 / 0.55);
+  stroke: rgb(255 255 255 / 0.14);
+}
+
+.lights-label text {
+  fill: white;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* The layout */
+
+.lights-layout {
+  height: 100%;
+  display: grid;
+  gap: calc(var(--u) * 1.2);
+  padding: calc(var(--u) * 1.8) calc(var(--u) * 2.2);
+}
+
+.lights-layout > * {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+}
+
+.lights-layout > .lights-stage {
+  z-index: 1;
+}
+
+.lights-area-header {
+  grid-area: header;
+}
+
+.lights-area-weather {
+  grid-area: weather;
+  display: grid;
+  gap: calc(var(--u) * 1.2);
+  justify-items: end;
+  align-content: start;
+}
+
+.lights-area-status {
+  grid-area: status;
+}
+
+.lights-area-nudges {
+  grid-area: nudges;
+}
+
+.lights-area-shortcuts {
+  grid-area: shortcuts;
+  min-height: 0;
+}
+
+.lights-area-hours {
+  grid-area: hours;
+}
+
+.lights-stage {
+  grid-area: stage;
+}
+
+.lights-sun {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-left: 0.2em;
+  padding: 0.3em 0.8em;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  font-size: 0.78em;
+  color: rgb(255 236 210);
+  white-space: nowrap;
+}
+
+.lights-sun svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* twin: computers and tablets on their side. The house fills the middle,
+   the shortcuts down the left, the weather at the top right, and a room's
+   panel slides in from the right. */
+
+.lights[data-layout='twin'] .lights-layout {
+  grid-template-columns: clamp(200px, 17vw, 250px) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'header status weather'
+    'shortcuts nudges weather'
+    'shortcuts stage stage';
+}
+
+.lights[data-layout='twin'] .lights-stage {
+  grid-column: 2 / 4;
+  grid-row: 2 / 4;
+  margin: 0 calc(var(--u) * -2.2) calc(var(--u) * -1.8) calc(var(--u) * -1);
+  transition: margin-right 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.lights[data-layout='twin'][data-panel='open'] .lights-stage {
+  margin-right: calc(var(--panel-width) + var(--u) * 1.2);
+}
+
+.lights[data-layout='twin'] .lights-area-status {
+  justify-self: center;
+  align-self: start;
+}
+
+.lights[data-layout='twin'] .lights-area-nudges {
+  justify-self: center;
+}
+
+.lights[data-layout='twin'] .lights-area-shortcuts {
+  align-self: center;
+}
+
+.lights[data-layout='twin'] .lights-shortcuts {
+  display: grid;
+  gap: calc(var(--u) * 0.7);
+}
+
+/* carousel: tablets upright. The house across the middle, the shortcuts
+   under it; a room's panel rises from the bottom. Nothing scrolls. */
+
+.lights[data-layout='carousel'] .lights-layout {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'header weather'
+    'status weather'
+    'stage stage'
+    'shortcuts shortcuts'
+    'hours hours';
+}
+
+.lights[data-layout='carousel'] .lights-stage {
+  margin: 0 calc(var(--u) * -2.2);
+}
+
+.lights[data-layout='carousel'] .lights-area-status {
+  justify-self: start;
+  align-self: start;
+}
+
+.lights[data-layout='carousel'] .lights-area-nudges {
+  grid-area: stage;
+  align-self: start;
+  justify-self: center;
+}
+
+.lights[data-layout='carousel'] .lights-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.7);
+}
+
+.lights[data-layout='carousel'] .lights-area-hours {
+  justify-self: center;
+}
+
+/* compact: phones and short windows. One column that scrolls: the house
+   zoomed to one floor, swiped sideways for the next, its rooms as chips. */
+
+.lights[data-layout='compact'] .lights-layout {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--u) * 1.6) calc(var(--u) * 1.6) calc(var(--u) * 3);
+}
+
+.lights[data-layout='compact'] .lights-layout > * {
+  flex: none;
+}
+
+.lights[data-layout='compact'] .lights-area-weather {
+  justify-items: start;
+}
+
+.lights[data-layout='compact'] .lights-stage {
+  flex: none;
+  height: clamp(220px, 32vh, 340px);
+  margin: 0 calc(var(--u) * -1.6);
+  touch-action: pan-y;
+}
+
+.lights[data-layout='compact'] .lights-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.7);
+}
+
+.lights[data-layout='compact'] .lights-area-nudges:empty {
+  display: none;
+}
+
+/* Shortcuts */
+
+.lights-shortcut {
+  --ring: rgb(255 255 255 / 0.9);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.9);
+  min-height: calc(var(--u) * 4.6);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 1.1) calc(var(--u) * 0.5) calc(var(--u) * 0.5);
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  color: white;
+  text-align: left;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background 0.3s ease, border-color 0.3s ease;
+}
+
+.lights-shortcut:active {
+  transform: scale(0.97);
+}
+
+.lights-shortcut:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.lights-shortcut[data-suggested='true'] {
+  border-color: rgb(255 214 150 / 0.55);
+  background: linear-gradient(155deg, rgb(255 196 120 / 0.28), rgb(255 160 90 / 0.08) 70%), var(--glass);
+}
+
+.lights-shortcut-orb {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 3.5);
+  height: calc(var(--u) * 3.5);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.lights-shortcut[data-kind='script'] .lights-shortcut-orb {
+  background: linear-gradient(150deg, rgb(150 170 255 / 0.4), rgb(110 90 220 / 0.25));
+}
+
+.lights-shortcut[data-suggested='true'] .lights-shortcut-orb {
+  background: linear-gradient(150deg, rgb(255 206 140), rgb(244 140 70));
+  box-shadow: 0 0 calc(var(--u) * 1.6) rgb(255 170 90 / 0.55);
+}
+
+.lights-shortcut[data-status='done'] .lights-shortcut-orb {
+  background: rgb(52 199 89);
+}
+
+.lights-shortcut-orb svg {
+  width: 48%;
+  height: 48%;
+}
+
+/* A hold fills a ring round the orb. */
+.lights-shortcut-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  --fill: 0turn;
+  background: conic-gradient(var(--ring) var(--fill), transparent var(--fill));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  opacity: 0;
+}
+
+@property --fill {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}
+
+.lights-shortcut[data-holding='true'] .lights-shortcut-ring {
+  opacity: 1;
+  animation: lights-hold var(--hold) linear forwards;
+}
+
+@keyframes lights-hold {
+  to {
+    --fill: 1turn;
+  }
+}
+
+.lights-shortcut-text {
+  display: grid;
+  min-width: 0;
+}
+
+.lights-shortcut-name {
+  font-size: calc(var(--u) * 1.15);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lights-shortcut-line {
+  font-size: calc(var(--u) * 0.88);
+  color: rgb(255 255 255 / 0.66);
+}
+
+.lights-shortcut[data-suggested='true'] .lights-shortcut-line {
+  color: rgb(255 214 160);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: calc(var(--u) * 0.76);
+}
+
+.lights-shortcut[data-status='hint'] .lights-shortcut-line {
+  color: white;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* The status pill, and nudges */
+
+.lights-status {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.9);
+  padding: calc(var(--u) * 0.7) calc(var(--u) * 1.5) calc(var(--u) * 0.7) calc(var(--u) * 0.7);
+  border-radius: 999px;
+  text-align: left;
+  color: white;
+}
+
+.lights-status strong {
+  display: block;
+  font-size: calc(var(--u) * 1.2);
+  font-weight: 650;
+}
+
+.lights-status small {
+  display: block;
+  font-size: calc(var(--u) * 0.9);
+  color: rgb(255 255 255 / 0.7);
+}
+
+.lights-status-icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.lights-status-icon[data-on='true'] {
+  background: rgb(255 200 110);
+  color: rgb(60 34 0);
+  box-shadow: 0 0 calc(var(--u) * 1.6) rgb(255 190 90 / 0.6);
+}
+
+.lights-status-icon svg {
+  width: 52%;
+  height: 52%;
+}
+
+.lights-nudges {
+  display: grid;
+  gap: calc(var(--u) * 0.6);
+  justify-items: center;
+}
+
+.lights-nudge {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.8);
+  padding: calc(var(--u) * 0.45) calc(var(--u) * 0.45) calc(var(--u) * 0.45) calc(var(--u) * 1.1);
+  border-radius: 999px;
+  font-size: calc(var(--u) * 1.02);
+}
+
+.lights-nudge > svg {
+  width: 1.3em;
+  height: 1.3em;
+  color: rgb(255 206 140);
+  flex: none;
+}
+
+.lights-nudge button {
+  padding: 0.45em 1em;
+  border-radius: 999px;
+  background: rgb(255 206 140);
+  color: rgb(50 26 0);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* The panel: from the right beside the house, or a sheet from the bottom. */
+
+.lights-sheet {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  animation: lights-sheet-in 0.4s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.lights[data-layout='twin'] .lights-sheet {
+  top: calc(var(--u) * 1.4);
+  right: calc(var(--u) * 1.4);
+  bottom: calc(var(--u) * 1.4);
+  width: var(--panel-width);
+  --from: translateX(30px);
+}
+
+.lights:not([data-layout='twin']) .lights-sheet {
+  justify-content: flex-end;
+  left: calc(var(--u) * 1.2);
+  right: calc(var(--u) * 1.2);
+  bottom: calc(var(--u) * 1.2);
+  max-height: 62%;
+  --from: translateY(40px);
+}
+
+.lights[data-layout='compact'] .lights-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 78%;
+}
+
+.lights[data-layout='compact'] .lights-panel {
+  border-radius: calc(var(--u) * 2) calc(var(--u) * 2) 0 0;
+  padding-bottom: calc(var(--u) * 2 + env(safe-area-inset-bottom));
+}
+
+@keyframes lights-sheet-in {
+  from {
+    opacity: 0;
+    transform: var(--from);
+  }
+}
+
+.lights-panel {
+  --glow: 255 200 120;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--u) * 1.5);
+  border-radius: calc(var(--u) * 2);
+  background: linear-gradient(170deg, rgb(var(--glow) / 0.16), transparent 40%), linear-gradient(160deg, rgb(16 22 44 / 0.72), rgb(10 14 30 / 0.82));
+}
+
+.lights-panel-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.9);
+}
+
+.lights-panel-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.lights-panel-head h2 {
+  font-size: calc(var(--u) * 1.6);
+  font-weight: 650;
+  line-height: 1.15;
+}
+
+.lights-panel-head p {
+  font-size: calc(var(--u) * 0.95);
+  color: rgb(255 255 255 / 0.7);
+}
+
+.lights-panel-dot {
+  flex: none;
+  width: calc(var(--u) * 1.1);
+  height: calc(var(--u) * 1.1);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.22);
+}
+
+[data-lit='true'] .lights-panel-dot,
+.lights-on-list .lights-panel-dot {
+  background: rgb(var(--glow));
+  box-shadow: 0 0 calc(var(--u) * 1) rgb(var(--glow) / 0.8);
+}
+
+.lights-panel-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.55em 1em;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  font-size: calc(var(--u) * 0.95);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lights-panel-power[data-on='false'] {
+  background: rgb(255 206 140);
+  color: rgb(50 26 0);
+}
+
+.lights-panel-power svg,
+.lights-panel-close svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.lights-panel-close {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  font-size: calc(var(--u) * 1.1);
+}
+
+.lights-panel-empty {
+  color: rgb(255 255 255 / 0.7);
+}
+
+.lights-scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 0.5);
+}
+
+.lights-scene {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.55em 1em;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  font-size: calc(var(--u) * 0.98);
+  font-weight: 600;
+}
+
+.lights-scene svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.lights-scene[data-look='bright'] svg,
+.lights-scene[data-look='cosy'] svg {
+  color: rgb(255 206 140);
+}
+
+.lights-scene[data-look='night'] svg,
+.lights-scene[data-look='show'] svg {
+  color: rgb(190 180 255);
+}
+
+.lights-scene[data-done='true'] {
+  background: rgb(52 199 89 / 0.3);
+  border-color: rgb(52 199 89 / 0.6);
+}
+
+.lights-rows,
+.lights-on-list {
+  display: grid;
+  gap: calc(var(--u) * 0.6);
+}
+
+.lights-row {
+  display: grid;
+  gap: calc(var(--u) * 0.7);
+  padding: calc(var(--u) * 0.7);
+  border-radius: calc(var(--u) * 1.3);
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  transition: background 0.4s ease, border-color 0.4s ease;
+}
+
+.lights-row[data-on='true'] {
+  background: linear-gradient(120deg, rgb(var(--glow) / 0.2), rgb(var(--glow) / 0.04));
+  border-color: rgb(var(--glow) / 0.35);
+}
+
+.lights-row[data-unavailable='true'] {
+  opacity: 0.5;
+}
+
+.lights-row-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.8);
+}
+
+.lights-row-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 2.7);
+  height: calc(var(--u) * 2.7);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.lights-row[data-on='true'] .lights-row-icon {
+  background: rgb(var(--glow));
+  color: rgb(40 24 0);
+  box-shadow: 0 0 calc(var(--u) * 1.2) rgb(var(--glow) / 0.55);
+}
+
+.lights-row-icon svg {
+  width: 55%;
+  height: 55%;
+}
+
+.lights-row-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: calc(var(--u) * 1.05);
+  font-weight: 600;
+}
+
+.lights-row-name small {
+  font-size: calc(var(--u) * 0.85);
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.65);
+}
+
+.lights-row-controls {
+  display: grid;
+  gap: calc(var(--u) * 0.5);
+}
+
+.lights-switch {
+  flex: none;
+  position: relative;
+  width: calc(var(--u) * 4);
+  height: calc(var(--u) * 2.3);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  transition: background 0.25s ease;
+}
+
+.lights-switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(var(--u) * 2.3 - 6px);
+  height: calc(var(--u) * 2.3 - 6px);
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  transition: transform 0.25s ease;
+}
+
+.lights-switch[aria-checked='true'] {
+  background: rgb(var(--glow));
+}
+
+.lights-switch[aria-checked='true'] span {
+  transform: translateX(calc(var(--u) * 1.7));
+}
+
+.lights-switch[data-pending='true'] {
+  opacity: 0.7;
+}
+
+.lights-switch:disabled {
+  opacity: 0.4;
+}
+
+.lights-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 0.5);
+}
+
+.lights-swatches button {
+  width: calc(var(--u) * 2.4);
+  height: calc(var(--u) * 2.4);
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.5);
+}
+
+.lights-on-list li {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.6);
+}
+
+.lights-on-room {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: calc(var(--u) * 0.8);
+  align-items: center;
+  padding: calc(var(--u) * 0.7) calc(var(--u) * 0.9);
+  border-radius: calc(var(--u) * 1.2);
+  background: linear-gradient(120deg, rgb(var(--glow) / 0.18), rgb(var(--glow) / 0.03));
+  text-align: left;
+}
+
+.lights-on-room small {
+  grid-column: 2;
+  color: rgb(255 255 255 / 0.65);
+  font-size: calc(var(--u) * 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lights-on-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.6em 1em;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  font-weight: 600;
+}
+
+.lights-on-off svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+/* Phones: floors and rooms */
+
+.lights-floors {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.12);
+}
+
+.lights-floors button {
+  flex: 1;
+  padding: 0.55em 0;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(255 255 255 / 0.75);
+}
+
+.lights-floors button[aria-selected='true'] {
+  background: rgb(255 255 255 / 0.9);
+  color: rgb(10 14 30);
+}
+
+.lights-area-rooms {
+  display: grid;
+  gap: calc(var(--u) * 0.9);
+}
+
+.lights-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.7);
+}
+
+.lights-chip {
+  --glow: 255 200 120;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.8);
+  padding: calc(var(--u) * 0.9) calc(var(--u) * 1);
+  border-radius: calc(var(--u) * 1.4);
+  text-align: left;
+  color: white;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 0.15s ease, background 0.3s ease;
+}
+
+.lights-chip strong {
+  display: block;
+  font-size: calc(var(--u) * 1.05);
+  font-weight: 600;
+}
+
+.lights-chip small {
+  display: block;
+  font-size: calc(var(--u) * 0.85);
+  color: rgb(255 255 255 / 0.68);
+}
+
+.lights-chip[data-lit='true'] {
+  background: linear-gradient(130deg, rgb(var(--glow) / 0.3), rgb(var(--glow) / 0.06)), var(--glass);
+  border-color: rgb(var(--glow) / 0.45);
+}
+
+.lights-chip[data-selected='true'] {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+
+.lights-chip[data-holding='true'] {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lights-zoom,
+  .lights-glow,
+  .lights-sheet,
+  .lights[data-layout='twin'] .lights-stage {
+    transition: none;
+    animation: none;
+  }
+}

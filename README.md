@@ -1,42 +1,31 @@
 # my-home
 
-my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. The Voice page tests speech-to-text and text-to-speech before adding a conversational assistant or home automation.
+my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. You can type to the Agent or talk to it hands-free.
 
 ## Local development
 
 Use Go 1.26.12+, Node.js 26, and npm.
 
 ```bash
-cp .env.example .env
 make install-deps
+make init        # asks for each setting; `make init ARGS=-y` accepts every default
 make dev-all
 ```
+
+`my-home init` writes `config.yaml` for settings and `.env` for API keys and tokens. It shows each default in brackets: my-home's default, or the current value when the files already exist. Press Enter to keep it. Keys and tokens are read without echo, and `.env` is readable only by you. A rerun keeps settings it doesn't ask about, and other variables in `.env`. `-y` accepts every default without asking and creates only missing files. Add `--force` to rewrite existing files with their current values.
 
 Open the dashboard at [localhost:8080](http://localhost:8080). The Go server proxies UI requests to Vite during development and handles API requests under `/api`.
 
 | Command | Purpose |
 | --- | --- |
+| `make init` | Set up `config.yaml` and `.env` |
 | `make dev` | Start the Go server with Vite proxy support |
 | `make dev-ui` | Start the Vite development server |
 | `make test` | Run Go tests |
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
 
-## Voice proof of concept
-
-Add a Gemini API key to the server's `.env` file.
-
-```dotenv
-GEMINI_API_KEY=your_api_key_here
-```
-
-Start or restart the server, open [localhost:8080/voice](http://localhost:8080/voice), and allow microphone access. Select **Start recording**, speak, then select **Stop recording**. The page shows the transcript and plays the same words back.
-
-The browser streams microphone audio to Go over a WebSocket. Go sends it to Gemini Transcribe Live 1, passes the finalized transcript to Gemini 3.8 Flash-Lite TTS, and returns a WAV reply. Both Gemini calls run entirely on the server. Each turn is limited to 20 seconds of microphone audio. This app does not save recordings or transcripts.
-
-Microphone access requires localhost or HTTPS. For local testing with a Gemini API key, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
-
-## Home Assistant light events proof of concept
+## Home Assistant
 
 In Home Assistant, open your profile’s **Security** tab and create a **Long-lived access token**. Use an account that can read your light entities. [Home Assistant token documentation](https://contributors.home-assistant.io/core/internals/auth-api/#long-lived-access-tokens)
 
@@ -47,17 +36,26 @@ HOME_ASSISTANT_URL=http://homeassistant.local:8123
 HOME_ASSISTANT_TOKEN=your_long_lived_access_token
 ```
 
-Run `make run`, open [localhost:8080/light-events](http://localhost:8080/light-events), and select **Start stream**. Select **Toggle office desk light** to control `light.office_desk_light`. With the stream running, Home Assistant’s reported state change appears in the event list. The token needs permission to control that entity. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the page and event stream on your machine.
+Run `make run`. The dashboard shows whether the server is connected to Home Assistant. The token needs permission to control the entities your tasks use.
 
-Go keeps one connection to Home Assistant’s `/api/websocket` for the whole server. It authenticates, subscribes to `state_changed`, loads current states into a cache, and reconnects with backoff. The page receives only changes for `light.*` entities. It shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
+Go keeps one connection to Home Assistant’s `/api/websocket` for the whole server. It authenticates, subscribes to `state_changed`, loads current states into a cache, and reconnects with backoff. Tasks and the Agent read entity states from this cache. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
 
 ## Agent proof of concept
 
-Set the OpenAI API key in the server’s `.env` file. `OPENAI_MODEL` defaults to `gpt-6.1-terra`. Set it to another Responses API model with function calling if needed. [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key) · [Default model](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
+The Agent runs on OpenAI or on Claude, one at a time. Choose the provider in `config.yaml` (or with `APP_AGENT_PROVIDER`), and put its API key in the server’s `.env` file.
+
+```yaml
+agent:
+  provider: anthropic   # or openai, the default
+  model: ""             # optional: overrides OPENAI_MODEL or ANTHROPIC_MODEL
+```
 
 ```dotenv
-OPENAI_API_KEY=your_api_key_here
+ANTHROPIC_API_KEY=your_api_key_here   # for provider: anthropic
+OPENAI_API_KEY=your_api_key_here      # for provider: openai
 ```
+
+The model is `agent.model` if set, else `ANTHROPIC_MODEL` or `OPENAI_MODEL`, else the provider’s default: `claude-opus-5-5` for Anthropic and `gpt-6.1-terra` for OpenAI. Any model with tool use works. For faster voice replies on Claude, try `claude-sonnet-5-5`. Restart the server after changing the provider. [Anthropic API keys](https://console.anthropic.com/settings/keys) · [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key)
 
 Run `make run`, open [localhost:8080/agent](http://localhost:8080/agent), and select **New session**. Try asking for the current time or the app version to exercise the native tools. Expand **Tools used** on a reply to see which tools ran. **Close session** removes its history and cancels an in-flight turn. A session can be reopened by refreshing the same tab and expires after 30 minutes of inactivity. Sessions live in Go memory and expire on server restart.
 
@@ -68,7 +66,21 @@ AGENT_MCP_SERVERS='[{"name":"local-tools","url":"http://127.0.0.1:8000/mcp"},{"n
 PRIVATE_MCP_TOKEN=your_optional_mcp_token_here
 ```
 
-The browser talks to Go. Go calls the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. OpenAI requests use `store: false` and Go replays the session context for each turn. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+The browser talks to Go. Go calls the Anthropic Messages API or the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. Go keeps the session and replays its context on each turn, rather than relying on conversation state at the provider (OpenAI requests use `store: false`). With Claude, Go marks the instructions, tools, and conversation for prompt caching. `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` point at a compatible proxy if needed. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+
+## Talking to the Agent
+
+The Agent page has a **Text** and a **Voice** mode. Voice needs a Gemini API key for speech, as well as the Agent's provider key above, in the server's `.env` file.
+
+```dotenv
+GEMINI_API_KEY=your_api_key_here
+```
+
+Start or restart the server, open [localhost:8080/agent](http://localhost:8080/agent), start a session, switch to **Voice**, select **Start talking**, and allow microphone access. Speak naturally. When you pause for about a second, the page sends what you said to the Agent, which answers in a sentence or two and reads the answer aloud, then listens again. Select **Interrupt** to stop an answer, or **End** to stop listening. Typed and spoken messages share one session, and spoken ones are marked with a microphone, so you can switch modes mid-conversation.
+
+The browser detects speech and pauses, and streams each utterance to Go over one WebSocket for the whole conversation. Go sends the audio to Gemini Transcribe Live 1, passes the transcript to the Agent with an instruction to answer briefly for speech, and reads the answer with Gemini 3.8 Flash-Lite TTS. Each utterance is limited to 30 seconds, and listening stops after 3 minutes of quiet or 30 minutes in all. This app does not save recordings. Transcripts live only in the Agent session, in memory.
+
+Microphone access requires localhost or HTTPS. Use headphones in a noisy room, or the answer's echo can be heard as speech. For local testing, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
 
 ## Tasks
 
@@ -85,6 +97,49 @@ Ask the Agent to alert you when a task has a problem (“and tell my phone if it
 Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`, and notify only through `tasks.allowed_notifications` (by default `notify.persistent_notification` and `notify.mobile_app_*`). Anyone who can reach the server can create tasks through the Agent, so keep my-home on a trusted network. [Task system design](TASK_SYSTEM_DESIGN.md)
 
 Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a local test server instead of `https://api.openai.com/v1`.
+
+## Dashboards
+
+Dashboards show your home live and let you control it. Each opens full-screen at its own address, such as [localhost:8080/d/entities](http://localhost:8080/d/entities), for a wall tablet or a phone. **Home dashboards** in the navigation lists them. They update the moment something changes in Home Assistant, without reloading. When the server is redeployed, an open dashboard reloads itself to pick up the new code.
+
+Dashboards are written in code, not configured in the UI. To add one, write a component in `ui/src/dashboards/` and list it in `ui/src/dashboards/index.ts`. Inside it, `useEntity('light.kitchen')` returns that entity live, and `useCallService()` changes it. The page streams only the entities its components use, so a dashboard never lists them separately. **All entities** (`/d/entities`) lists every entity, which helps when looking up IDs. **Downstairs** (`/d/downstairs`) and **Upstairs** (`/d/upstairs`) are the dashboards for each floor, and models for others.
+
+**Climate** (`/d/climate`) is drawn as one scene rather than tiles. The two thermostats and the office space heater sit over a sky that follows `sun.sun` and the Open-Meteo weather: sunrise and dusk colours, clouds, rain, snow, fog, and lightning. The scene also shows what the heating is doing. A zone's windows in the drawn house glow amber while it heats and icy blue while it cools. The chimney smokes while any zone heats, and snow settles when it snows or freezes. On a computer or a tablet on its side, both thermostats get a dial, with the house between them. On an upright tablet or a phone, you swipe between zones, or tap one in the zones tray. Tablets fit the page on one screen; phones scroll. The zones and entities are listed at the top of `ui/src/dashboards/climate/zones.ts`.
+
+**Lights** (`/d/lights`) draws the whole house as one glass-fronted cutaway under the same sky: two storeys and the garage, each room lit by its own lights in their real colour and brightness, with the light falling on the ground outside. The yard shows the eaves string, flood lights, fence lights, lamp post, and backyard wall light. Tap a room for its lights (switch, dim, warm to cool white, colour) and its scenes; hold a room to switch all its lights. The shortcuts run this home's scripts and most-used scenes. The ones used around the current hour, going by a month of the logbook, come first, marked Now. Wind down, Downstairs off, and Away run only when held, so a stray tap does not. The page also points out sunset with the outside lights off, and office lights on with nobody there (from its presence sensor). On a phone, swipe the house, or use the tabs, to go from Upstairs to Downstairs to Outside. Rooms, lights, and shortcuts are listed in `ui/src/dashboards/lights/rooms.ts` and `shortcuts.ts`. The WiZ bulbs, which duplicate other lights, are left out.
+
+Add `?demo` to try a dashboard against a pretend home instead of Home Assistant, if it has one (`preview` in `ui/src/dashboards/index.ts`). On the Climate and Lights dashboards, preview any weather with `weather=` (a Home Assistant condition, such as `snowy`), `time=HH:MM`, `temp=`, and `wind=`, as in `/d/climate?demo&weather=lightning-rainy&time=20:00` or `/d/lights?demo&time=18:30`.
+
+```tsx
+const kitchen = useEntity('light.kitchen')
+const callService = useCallService()
+// Shows "on" at once, until Home Assistant confirms or 5 seconds pass.
+callService('light', 'turn_on', { entity_id: 'light.kitchen' }, { 'light.kitchen': { state: 'on' } })
+```
+
+Build dashboards from the tiles in `ui/src/home/tiles/`: `LightTile` (tap to switch, drag to dim, glows in the light's colour), `SwitchTile`, `FanTile` (speeds), `ClimateTile` (setpoint and modes), `CoverTile` (blinds and garage doors, which move only from their own buttons), `MediaTile` (with album art), `SensorTile` (readings and binary sensors, with optional `tone` thresholds and a `trend` line of recent history), `SceneButton`, `CameraTile` (a snapshot every 10 seconds; tap to watch it large), `StateTile` (locks, the alarm, a garage door, or a vacuum, shown but not controlled), and `WatchTile` (many sensors in one tile, such as every leak sensor, red when one turns on), laid out with `Grid`, `Section`, `HeaderBar` (clock, weather, who's home), and `RoomSummary`. Each takes an entity ID and reads the rest from Home Assistant, so `<LightTile entity="light.kitchen" />` is a complete tile. `DashboardShell` takes a `theme`: `night`, `warm`, `forest`, or `dusk`. The **Tile gallery** (`/d/gallery`) shows every tile against a pretend home, so you can try them, and design new dashboards, without touching real devices.
+
+If the page loses the server, or the server loses Home Assistant, the dashboard dims, ignores taps, and says so at the top, rather than showing old states as current. A failed change goes back to Home Assistant's state and shows why.
+
+### On a wall tablet
+
+Add `?kiosk` to a dashboard's address, such as `/d/kitchen?kiosk`, or choose **Open as wall tablet** on the dashboards page. In kiosk mode the dashboard:
+
+- keeps the screen on, and goes full-screen on the first tap where the browser allows it
+- dims from 22:30 to 06:30. The first tap on a dimmed screen only wakes it, so nothing is switched by someone feeling their way in the dark. It stays bright for a minute after the last tap.
+- scrolls back to the top after two minutes untouched
+- reloads once a day at 03:30 if nobody is using it, so a tablet left on for weeks starts fresh
+- moves its content a pixel or two every five minutes, against burn-in on OLED screens
+
+Change any of these for one dashboard with `kiosk` in its entry in `ui/src/dashboards/index.ts`, such as `kiosk: { dim: { from: '21:00', to: '07:00', brightness: 0.15 } }` or `dim: false`.
+
+To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Safari's share menu on an iPad, or Chrome's menu on Android). It then opens full-screen, straight into that dashboard.
+
+Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
+
+Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone who can reach the server can use a dashboard, so keep my-home on a trusted network.
+
+The browser never talks to Home Assistant. `GET /api/home/stream` sends Server-Sent Events: a `snapshot` of the requested entities (`?entities=light.kitchen,sensor.hall_temperature`, or all of them), then a `state` event per change and a `status` event when the Home Assistant connection changes. After Home Assistant reconnects it sends a new snapshot. `POST /api/home/services/{domain}/{service}` calls a service. Its JSON body must name targets in `entity_id`. Areas, devices, and other targets are refused, because the allowlist cannot see what they reach. Requests from other websites are refused. `GET /api/home/entities/{entity_id}/picture` serves an entity's picture, such as a camera snapshot or album art, which needs Home Assistant's token, for entities that match `dashboard.allowed_pictures` (default: all). `GET /api/home/entities/{entity_id}/history?hours=24` returns recent numeric values for trend lines. `GET /api/home/entities/{entity_id}/forecast?type=daily` returns a weather entity's forecast (`daily`, `hourly`, or `twice_daily`) from `weather.get_forecasts`, kept for 10 minutes.
 
 ## Build and run
 
@@ -112,4 +167,4 @@ The service reads `config.yaml` from the working directory by default. Use `--co
 - `cmd/app/` contains the `serve`, `init`, and `version` commands.
 - `internal/api/` contains HTTP handlers, including `/api/health` and `/api/meta`.
 - `internal/config/` and `internal/server/` handle settings and HTTP serving.
-- `ui/` contains the React application.
+- `ui/` contains the React application. `ui/src/home/` holds the live entity store and hooks for dashboards, and `ui/src/dashboards/` the dashboards themselves.

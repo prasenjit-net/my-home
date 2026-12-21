@@ -2,6 +2,8 @@ import { API_BASE, handleResponse } from './api'
 
 interface AgentStatus {
   configured: boolean
+  /** The model API in use, such as OpenAI or Anthropic. */
+  provider: string
   model: string
   nativeTools: string[]
   mcpServers: string[]
@@ -17,6 +19,7 @@ interface AgentToolCall {
 export interface AgentMessage {
   role: 'user' | 'assistant'
   text: string
+  spoken?: boolean
   tools?: AgentToolCall[]
   notices?: string[]
 }
@@ -25,6 +28,10 @@ export interface AgentSession {
   id: string
   messages: AgentMessage[]
 }
+
+/** The tab's agent session, shared by the Agent and Voice pages. */
+export const agentSessionStorageKey = 'my-home-agent-session'
+export const agentSessionQueryKey = (id: string | null) => ['agent', 'session', id] as const
 
 const base = `${API_BASE}/agent`
 const sessionURL = (id: string) => `${base}/sessions/${encodeURIComponent(id)}`

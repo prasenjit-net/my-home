@@ -21,6 +21,9 @@ import (
 type Dependencies struct {
 	Home  *homeassistant.Client
 	Tasks *tasks.Service
+	// Stopping is closed when the server begins shutting down, which ends
+	// long-lived streams so the shutdown does not wait for them.
+	Stopping <-chan struct{}
 }
 
 func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps Dependencies) http.Handler {
@@ -28,16 +31,31 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 		deps.Home = homeassistant.NewClient("", "", logger)
 	}
 	r := chi.NewRouter()
-	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), logger)
-	r.Get("/voice/status", voiceHandler.Status)
-	r.Get("/voice/turn", voiceHandler.Turn)
 	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
-	r.Get("/home-assistant/light-events", homeAssistant.Stream)
-	r.Post("/home-assistant/office-desk-light/toggle", homeAssistant.ToggleOfficeDeskLight)
-	agentHandler := agent.New(os.Getenv("OPENAI_API_KEY"), os.Getenv("OPENAI_MODEL"), os.Getenv("AGENT_MCP_SERVERS"), cfg.App.Name, build.Version, deps.Tasks, logger)
+	stream := homeassistant.NewStreamHandler(deps.Home, logger, homeassistant.StreamOptions{
+		Build: build.Version + " " + build.Commit + " " + build.BuildDate, Done: deps.Stopping,
+	})
+	r.Get("/home/stream", stream.ServeHTTP)
+	control := homeassistant.NewControlHandler(deps.Home, homeassistant.Allowlist{
+		Actions: cfg.Dashboard.AllowedActions, Entities: cfg.Dashboard.AllowedEntities, Scripts: cfg.Dashboard.AllowedScripts,
+	}, logger)
+	// Refuse calls from other sites' pages: a device switch is worth forging.
+	r.With(http.NewCrossOriginProtection().Handler).Post("/home/services/{domain}/{service}", control.CallService)
+	media := homeassistant.NewMediaHandler(deps.Home, cfg.Dashboard.AllowedPictures, logger)
+	r.Get("/home/entities/{entity_id}/picture", media.Picture)
+	r.Get("/home/entities/{entity_id}/history", media.History)
+	r.Get("/home/entities/{entity_id}/forecast", media.Forecast)
+	agentHandler := agent.New(agent.Options{
+		Provider: cfg.Agent.Provider, Model: cfg.Agent.Model, MCPServers: os.Getenv("AGENT_MCP_SERVERS"),
+		AppName: cfg.App.Name, Version: build.Version, Tasks: deps.Tasks, Logger: logger,
+	})
 	r.Route("/agent", agentHandler.Mount)
+	voiceHandler := voice.New(os.Getenv("GEMINI_API_KEY"), agentHandler, logger)
+	r.Get("/voice/status", voiceHandler.Status)
+	r.Get("/voice/conversation", voiceHandler.Conversation)
 	mountTasks(r, deps.Tasks)
+	r.Get("/dashboards/manifest", dashboardManifest)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
@@ -49,7 +67,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/turn", "/api/home-assistant/status", "/api/home-assistant/light-events", "/api/home-assistant/office-desk-light/toggle", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

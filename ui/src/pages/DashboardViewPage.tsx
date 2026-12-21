@@ -36,7 +36,7 @@ export default function DashboardViewPage() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-950 p-8 text-center text-slate-200">
         <p className="text-lg font-semibold">There is no dashboard called “{slug}”.</p>
-        <Link to="/dashboards" className="text-sm text-primary-300 underline underline-offset-4">
+        <Link to="/dashboard" className="text-sm text-primary-300 underline underline-offset-4">
           See all dashboards
         </Link>
       </div>

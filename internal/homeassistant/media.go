@@ -166,12 +166,13 @@ func downsample(points []Point, start, end time.Time, n int) []Point {
 }
 
 // MediaHandler serves what dashboards show besides states: entity pictures,
-// such as camera snapshots, and history for trend lines.
+// such as camera snapshots, history for trend lines, and weather forecasts.
 type MediaHandler struct {
-	client   *Client
-	pictures []string
-	logger   *slog.Logger
-	now      func() time.Time
+	client    *Client
+	pictures  []string
+	logger    *slog.Logger
+	now       func() time.Time
+	forecasts forecastCache
 }
 
 // NewMediaHandler serves pictures only of entities matching one of

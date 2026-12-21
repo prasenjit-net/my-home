@@ -17,6 +17,9 @@ export interface DashboardDefinition {
   /** Runs the dashboard against these pretend entities instead of Home
    * Assistant. */
   demo?: () => Promise<HassState[]>
+  /** Pretend entities the dashboard runs against when opened with ?demo,
+   * to try it without touching real devices. */
+  preview?: () => Promise<HassState[]>
   /** How the dashboard behaves on a wall tablet, when opened with ?kiosk:
    * when to dim, when to reload. See KioskOptions for the defaults. */
   kiosk?: KioskOptions
@@ -37,6 +40,13 @@ export const dashboards: DashboardDefinition[] = [
     // Outside bedrooms: dim earlier, and further.
     kiosk: { dim: { from: '21:00', to: '07:00', brightness: 0.12 } },
     component: lazy(() => import('./UpstairsDashboard')),
+  },
+  {
+    slug: 'climate',
+    title: 'Climate',
+    description: 'Heating and cooling in every zone, over a sky that follows the weather, the time of day, and the thermostats. Add ?demo to try it with a pretend home.',
+    preview: () => import('./climate/demo').then((module) => module.climateDemo),
+    component: lazy(() => import('./climate/ClimateDashboard')),
   },
   {
     slug: 'gallery',

@@ -1,0 +1,1410 @@
+/*
+ * The climate dashboard: one scene with glass controls over it, laid out
+ * per shape of screen. Sizes follow --u, a unit that grows with the screen,
+ * so a tablet's page fits without scrolling.
+ *
+ * Layouts:
+ *   landscape (tablets on their side, computers): a fixed page, like the
+ *     design in design/.
+ *   portrait (tablets upright): a fixed page, the dial across the middle.
+ *   anything smaller (phones, short windows): one column that scrolls.
+ */
+
+@property --sky-top {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(5 8 26);
+}
+
+@property --sky-middle {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(12 20 54);
+}
+
+@property --sky-horizon {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgb(30 38 88);
+}
+
+.dash.climate-dash {
+  padding: 0;
+  background: rgb(5 8 26);
+}
+
+.climate {
+  --u: clamp(10px, 1.45vmin, 17px);
+  --glass: linear-gradient(155deg, rgb(255 255 255 / 0.17), rgb(255 255 255 / 0.05) 60%, rgb(255 255 255 / 0.08));
+  --glass-edge: rgb(255 255 255 / 0.2);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 24px 60px -28px rgb(0 0 10 / 0.7);
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color: white;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.climate-glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+
+/* The scene */
+
+.climate-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: --sky-top 4s ease, --sky-middle 4s ease, --sky-horizon 4s ease;
+}
+
+.climate-scene > * {
+  position: absolute;
+}
+
+.climate-sky {
+  inset: 0;
+  background: linear-gradient(to bottom, var(--sky-top) 0%, var(--sky-middle) 42%, var(--sky-horizon) 68%, var(--sky-horizon) 100%);
+}
+
+.climate-stars {
+  inset: 0;
+  transition: opacity 4s ease;
+}
+
+.climate-twinkle {
+  animation: climate-twinkle 3.5s ease-in-out infinite alternate;
+}
+
+@keyframes climate-twinkle {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.climate-sun,
+.climate-sun-glow {
+  translate: -50% -50%;
+  border-radius: 50%;
+  transition: opacity 4s ease, left 60s linear, top 60s linear;
+}
+
+.climate-sun {
+  width: calc(var(--u) * 4.4);
+  height: calc(var(--u) * 4.4);
+}
+
+.climate-sun-glow {
+  width: 90vmax;
+  height: 90vmax;
+}
+
+.climate-moon {
+  left: 56%;
+  top: 9%;
+  width: calc(var(--u) * 4.6);
+  height: calc(var(--u) * 4.6);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.6) rgb(255 230 180 / 0.55));
+  transition: opacity 4s ease;
+}
+
+.climate-clouds {
+  inset: 0 0 45% 0;
+}
+
+.climate-cloud {
+  position: absolute;
+  left: -45vw;
+  aspect-ratio: 3 / 1;
+  animation: climate-cloud-drift linear infinite;
+  transition: opacity 4s ease;
+  will-change: transform;
+}
+
+/* Each puff fades out before the box's edge, so no cloud has a corner. */
+.climate-cloud-0 {
+  background:
+    radial-gradient(26% 34% at 32% 60%, var(--cloud), transparent),
+    radial-gradient(22% 44% at 52% 48%, var(--cloud), transparent),
+    radial-gradient(24% 32% at 72% 62%, var(--cloud), transparent);
+}
+
+.climate-cloud-1 {
+  background:
+    radial-gradient(36% 30% at 44% 62%, var(--cloud), transparent),
+    radial-gradient(20% 40% at 60% 50%, var(--cloud), transparent);
+}
+
+.climate-cloud-2 {
+  background:
+    radial-gradient(18% 30% at 22% 62%, var(--cloud), transparent),
+    radial-gradient(22% 42% at 42% 50%, var(--cloud), transparent),
+    radial-gradient(22% 38% at 62% 54%, var(--cloud), transparent),
+    radial-gradient(16% 26% at 80% 64%, var(--cloud), transparent);
+}
+
+@keyframes climate-cloud-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(190vw);
+  }
+}
+
+.climate-lightning {
+  inset: 0;
+  background: rgb(220 230 255);
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+.climate-lightning[data-flash='true'] {
+  opacity: 0.5;
+}
+
+.climate-land {
+  inset: 0;
+}
+
+.climate-land svg {
+  display: block;
+}
+
+.climate-window {
+  transition: opacity 2s ease;
+}
+
+.climate-window * {
+  transition: opacity 2.5s ease, fill 2.5s ease, stop-color 2.5s ease;
+}
+
+.climate-smoke circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: climate-smoke 7s ease-out infinite;
+  opacity: 0;
+}
+
+.climate-smoke circle:nth-child(2) {
+  animation-delay: -2.3s;
+}
+
+.climate-smoke circle:nth-child(3) {
+  animation-delay: -4.6s;
+}
+
+.climate-smoke[data-still='true'] circle {
+  animation: none;
+  opacity: 0.6;
+}
+
+@keyframes climate-smoke {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(40px, -150px) scale(3.2);
+    opacity: 0;
+  }
+}
+
+.climate-fog {
+  inset: 0;
+  transition: opacity 4s ease;
+}
+
+.climate-fog > div {
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  height: 34%;
+  background: linear-gradient(to bottom, transparent, var(--fog) 50%, transparent);
+  animation: climate-fog-drift 80s ease-in-out infinite alternate;
+}
+
+.climate-fog > div:first-child {
+  top: 44%;
+}
+
+.climate-fog > div:last-child {
+  top: 60%;
+  animation-duration: 110s;
+  animation-direction: alternate-reverse;
+}
+
+.climate-fog[data-still='true'] > div {
+  animation: none;
+}
+
+@keyframes climate-fog-drift {
+  from {
+    transform: translateX(-12%);
+  }
+  to {
+    transform: translateX(12%);
+  }
+}
+
+.climate-precipitation {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* What the thermostats are doing, washed over the scene. */
+.climate-haze {
+  inset: 0;
+  background:
+    radial-gradient(70% 55% at 72% 100%, rgb(255 140 56 / 0.5), transparent 70%),
+    radial-gradient(55% 45% at 8% 100%, rgb(255 110 60 / 0.32), transparent 70%);
+  mix-blend-mode: screen;
+  transition: opacity 3s ease;
+}
+
+.climate-frost {
+  inset: 0;
+  background:
+    radial-gradient(38% 42% at 0% 0%, rgb(200 232 255 / 0.4), transparent 75%),
+    radial-gradient(38% 42% at 100% 0%, rgb(200 232 255 / 0.32), transparent 75%),
+    radial-gradient(42% 40% at 0% 100%, rgb(190 226 255 / 0.36), transparent 75%),
+    radial-gradient(42% 40% at 100% 100%, rgb(190 226 255 / 0.32), transparent 75%);
+  box-shadow: inset 0 0 120px 30px rgb(170 214 255 / 0.4);
+  transition: opacity 3s ease;
+}
+
+.climate-waves {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 38%;
+}
+
+/* Keeps the controls legible over a bright sky. */
+.climate-veil {
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(4 8 26 / 0.42), rgb(4 8 26 / 0.12) 42%, transparent 62%),
+    linear-gradient(to bottom, rgb(4 8 26 / 0.32), transparent 16%),
+    linear-gradient(to top, rgb(4 8 26 / 0.4), transparent 34%);
+}
+
+/* The layout. ClimateDashboard picks one for the screen (see layout.ts)
+ * and names it in data-layout. */
+
+.climate-layout {
+  --pad-x: max(env(safe-area-inset-left), env(safe-area-inset-right), calc(var(--u) * 2.8));
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  gap: calc(var(--u) * 1.3);
+  padding: max(env(safe-area-inset-top), calc(var(--u) * 2.2)) var(--pad-x) max(env(safe-area-inset-bottom), calc(var(--u) * 2.2));
+  text-shadow: 0 1px 14px rgb(0 0 20 / 0.35);
+}
+
+.climate-area-header {
+  grid-area: header;
+  align-self: center;
+}
+
+.climate-area-weather {
+  grid-area: weather;
+  display: grid;
+  gap: calc(var(--u) * 1.2);
+  justify-items: end;
+}
+
+.climate-area-hours {
+  grid-area: hours;
+  min-width: 0;
+}
+
+.climate-area-status {
+  grid-area: status;
+}
+
+.climate-area-dial {
+  grid-area: dial;
+  min-width: 0;
+  min-height: 0;
+}
+
+.climate-area-modes {
+  grid-area: modes;
+}
+
+.climate-area-zones {
+  grid-area: zones;
+  min-width: 0;
+}
+
+.climate-area-dial0,
+.climate-area-dial1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.climate-area-dial0 {
+  grid-area: dial0;
+}
+
+.climate-area-dial1 {
+  grid-area: dial1;
+}
+
+.climate-area-modes0 {
+  grid-area: modes0;
+}
+
+.climate-area-modes1 {
+  grid-area: modes1;
+}
+
+.climate-area-capsules {
+  grid-area: capsules;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-self: end;
+  gap: calc(var(--u) * 1);
+  min-width: 0;
+}
+
+/* compact: phones, and windows too short for a fixed page. One column that
+ * scrolls, each row as tall as its content, never squeezed. */
+.climate-layout[data-layout='compact'] {
+  --u: clamp(10px, 2.8vw, 13px);
+  --dial: min(70vw, 330px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'header' 'weather' 'hours' 'dial' 'modes' 'zones' 'status';
+  grid-auto-rows: max-content;
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.climate-layout[data-layout='compact'] .climate-area-weather {
+  justify-items: start;
+}
+
+.climate-layout[data-layout='compact'] .climate-modes {
+  justify-content: center;
+}
+
+/* carousel: tablets upright. A fixed page, one dial at a time across the
+ * middle, the house below it. */
+.climate-layout[data-layout='carousel'] {
+  --u: clamp(10px, 1.5vmin, 16px);
+  --dial: min(36dvh, 58vw);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'header weather'
+    'status hours'
+    'dial dial'
+    '. .'
+    'modes modes'
+    'zones zones';
+  overflow: hidden;
+}
+
+.climate-layout[data-layout='carousel'] .climate-area-hours {
+  justify-self: end;
+}
+
+.climate-layout[data-layout='carousel'] .climate-area-status {
+  justify-self: start;
+  align-self: start;
+}
+
+.climate-layout[data-layout='carousel'] .climate-modes {
+  justify-content: center;
+}
+
+/* twin: tablets on their side, and computers. Both thermostats, the house
+ * between them, the small zones on its doorstep. */
+.climate-layout[data-layout='twin'] {
+  --u: clamp(10px, 1.4vmin, 17px);
+  --dial: min(42dvh, 25vw);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'header status weather'
+    'dial0 . dial1'
+    'modes0 capsules modes1';
+  overflow: hidden;
+}
+
+.climate-layout[data-layout='twin'] .climate-area-header {
+  align-self: start;
+  padding-top: calc(var(--u) * 1.4);
+}
+
+.climate-layout[data-layout='twin'] .climate-area-status {
+  justify-self: center;
+  align-self: start;
+}
+
+.climate-layout[data-layout='twin'] .climate-area-modes0,
+.climate-layout[data-layout='twin'] .climate-area-modes1 {
+  justify-self: center;
+  align-self: end;
+}
+
+/* The carousel */
+
+.climate-carousel {
+  --slide: calc(var(--dial) * 1.2);
+  display: grid;
+  gap: calc(var(--u) * 0.6);
+  min-width: 0;
+}
+
+.climate-carousel-track {
+  position: relative;
+  display: flex;
+  margin-inline: calc(-1 * var(--pad-x));
+  padding-block: calc(var(--dial) * 0.11) calc(var(--dial) * 0.07);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.climate-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+/* Room either side, so the first and last zones can rest in the middle. */
+.climate-carousel-track::before,
+.climate-carousel-track::after {
+  content: '';
+  flex: 0 0 calc(50% - var(--slide) / 2);
+}
+
+.climate-carousel-slide {
+  display: flex;
+  flex: 0 0 var(--slide);
+  justify-content: center;
+  scroll-snap-align: center;
+  opacity: 0.42;
+  transform: scale(0.84);
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+
+.climate-carousel-slide-active {
+  opacity: 1;
+  transform: none;
+}
+
+.climate-carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--u) * 0.6);
+}
+
+.climate-carousel-dots button {
+  width: calc(var(--u) * 0.7);
+  height: calc(var(--u) * 0.7);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.35);
+  transition: width 300ms ease, background 300ms ease;
+}
+
+.climate-carousel-dots button[aria-selected='true'] {
+  width: calc(var(--u) * 2);
+  background: white;
+}
+
+.climate-carousel-dots button[data-activity='heating'] {
+  background: rgb(251 146 60 / 0.7);
+}
+
+.climate-carousel-dots button[data-activity='cooling'] {
+  background: rgb(56 189 248 / 0.7);
+}
+
+.climate-carousel-dots button[aria-selected='true'][data-activity='heating'] {
+  background: rgb(251 146 60);
+}
+
+.climate-carousel-dots button[aria-selected='true'][data-activity='cooling'] {
+  background: rgb(56 189 248);
+}
+
+/* Header */
+
+.climate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 1.1);
+  font-size: calc(var(--u) * 1.6);
+}
+
+.climate-header-icon {
+  width: 1.6em;
+  height: 1.6em;
+  fill: white;
+}
+
+.climate-header h1 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.climate-header-rule {
+  width: 1px;
+  height: 1.6em;
+  background: rgb(255 255 255 / 0.35);
+}
+
+.climate-header p {
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.9em;
+}
+
+.climate-header-time {
+  margin-left: 0.7em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Weather */
+
+.climate-weather {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 1.4);
+  row-gap: calc(var(--u) * 0.3);
+}
+
+.climate-weather-icon {
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  stroke-width: 1.4;
+  color: rgb(241 245 249);
+  fill: rgb(241 245 249 / 0.14);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.2) rgb(200 220 255 / 0.4));
+}
+
+.climate-weather-icon:is([data-condition='clear-night'], [data-condition='sunny'], [data-condition='partlycloudy']) {
+  color: rgb(253 215 90);
+  fill: rgb(253 215 90 / 0.55);
+  filter: drop-shadow(0 0 calc(var(--u) * 1.4) rgb(253 200 80 / 0.55));
+}
+
+.climate-weather-temperature {
+  font-size: calc(var(--u) * 5.4);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-weather-unit {
+  margin-left: 0.12em;
+  font-size: 0.5em;
+  font-weight: 500;
+  vertical-align: 0.55em;
+}
+
+.climate-weather-label {
+  margin-top: calc(var(--u) * 0.3);
+  font-size: calc(var(--u) * 1.5);
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.9);
+}
+
+.climate-weather-range {
+  display: grid;
+  gap: calc(var(--u) * 0.4);
+  padding-left: calc(var(--u) * 1.4);
+  border-left: 1px solid rgb(255 255 255 / 0.35);
+  font-size: calc(var(--u) * 1.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-weather-range div {
+  display: flex;
+  gap: 0.35em;
+}
+
+.climate-weather-range dt {
+  color: rgb(255 255 255 / 0.75);
+}
+
+.climate-weather-range dt::after {
+  content: ':';
+}
+
+.climate-weather-extra {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1.2);
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(255 255 255 / 0.72);
+}
+
+.climate-weather-extra span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.climate-weather-extra svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+/* The next hours */
+
+.climate-hours {
+  display: flex;
+  gap: calc(var(--u) * 0.4);
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 0.9);
+  border-radius: calc(var(--u) * 2);
+  background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  scrollbar-width: none;
+}
+
+.climate-hours li {
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--u) * 0.25);
+  min-width: calc(var(--u) * 3.8);
+  font-size: calc(var(--u) * 1.05);
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-hours svg {
+  width: calc(var(--u) * 1.8);
+  height: calc(var(--u) * 1.8);
+  stroke-width: 1.6;
+}
+
+.climate-hours-time {
+  color: rgb(255 255 255 / 0.7);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.climate-hours-temperature {
+  font-weight: 600;
+}
+
+.climate-hours-chance {
+  color: rgb(147 197 253);
+  font-size: 0.8em;
+}
+
+/* The thermostat */
+
+.climate-thermostat {
+  position: relative;
+  width: var(--dial);
+  aspect-ratio: 1;
+  flex-shrink: 0;
+}
+
+/* A soft glass swell the dial sits in. */
+.climate-thermostat::before {
+  content: '';
+  position: absolute;
+  inset: -7% -9% -5% -9%;
+  z-index: -1;
+  border-radius: 47% 53% 50% 50% / 52% 46% 54% 48%;
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03) 55%, rgb(255 255 255 / 0.07));
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 40px 80px -40px rgb(0 0 10 / 0.6);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+}
+
+.climate-dial {
+  position: absolute;
+  inset: 0;
+}
+
+.climate-dial::before {
+  content: '';
+  position: absolute;
+  inset: 16%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.03) 62%), rgb(16 20 56 / 0.22);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 24px 50px -24px rgb(0 0 10 / 0.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+}
+
+.climate-dial-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The ring's touch area: a drag here is the setpoint's, not a swipe. */
+.climate-dial-hit {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  touch-action: none;
+}
+
+.climate-dial-face {
+  position: absolute;
+  inset: 22%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  text-align: center;
+  outline-offset: 6px;
+}
+
+.climate-dial-icon {
+  width: calc(var(--dial) * 0.1);
+  height: calc(var(--dial) * 0.1);
+  stroke-width: 1.6;
+  opacity: 0.95;
+}
+
+.climate-dial-temperature {
+  margin-top: calc(var(--dial) * 0.01);
+  font-size: calc(var(--dial) * 0.22);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-dial-temperature span {
+  margin-left: 0.02em;
+  font-size: 0.42em;
+  font-weight: 600;
+  vertical-align: 0.95em;
+}
+
+.climate-dial-name {
+  margin-top: calc(var(--dial) * 0.02);
+  font-size: calc(var(--dial) * 0.062);
+  font-weight: 550;
+}
+
+.climate-dial-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin-top: calc(var(--dial) * 0.018);
+  font-size: calc(var(--dial) * 0.052);
+  font-weight: 550;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.climate-dial-action svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.climate-dial[data-activity='heating'] .climate-dial-action {
+  color: rgb(253 186 116);
+}
+
+.climate-dial[data-activity='heating'] .climate-dial-action svg {
+  fill: rgb(249 115 22);
+  color: rgb(251 146 60);
+}
+
+.climate-dial[data-activity='cooling'] .climate-dial-action {
+  color: rgb(125 211 252);
+}
+
+.climate-dial-steps {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  display: flex;
+  gap: calc(var(--dial) * 0.07);
+  translate: -50% 0;
+}
+
+.climate-orb-small {
+  display: grid;
+  place-items: center;
+  width: calc(var(--dial) * 0.2);
+  height: calc(var(--dial) * 0.125);
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: transform 150ms ease, background 150ms ease, opacity 200ms ease;
+}
+
+.climate-orb-small svg {
+  width: 42%;
+  height: 42%;
+  stroke-width: 2.4;
+}
+
+.climate-orb-small:active {
+  transform: scale(0.93);
+}
+
+.climate-orb-small:disabled {
+  opacity: 0.35;
+}
+
+.climate-target {
+  position: absolute;
+  padding: calc(var(--dial) * 0.035) calc(var(--dial) * 0.075) calc(var(--dial) * 0.045);
+  border-radius: 46% 54% 52% 48% / 55% 48% 52% 45%;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  transition: box-shadow 300ms ease, transform 300ms ease;
+}
+
+.climate-target[data-changing='true'] {
+  transform: scale(1.05);
+  box-shadow: var(--glass-shadow), 0 0 0 2px rgb(255 255 255 / 0.55), 0 0 40px rgb(255 255 255 / 0.25);
+}
+
+.climate-target-label {
+  font-size: calc(var(--dial) * 0.052);
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.climate-target-value {
+  font-size: calc(var(--dial) * 0.11);
+  font-weight: 650;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Where the Target bubble floats: off the dial's shoulder, clear of the
+ * knob where it can. */
+.climate-thermostat .climate-target {
+  top: -7%;
+  right: -12%;
+}
+
+.climate-layout[data-layout='carousel'] .climate-thermostat .climate-target {
+  top: -6%;
+  right: -20%;
+}
+
+/* Phones: the neighbours peek in only a little, so the dial can be large. */
+.climate-layout[data-layout='compact'] .climate-carousel {
+  --slide: calc(var(--dial) * 1.06);
+}
+
+.climate-layout[data-layout='twin'] .climate-thermostat[data-side='right'] .climate-target {
+  top: 0;
+  right: -26%;
+}
+
+.climate-layout[data-layout='twin'] .climate-thermostat[data-side='left'] .climate-target {
+  top: 0;
+  left: -26%;
+  right: auto;
+}
+
+/* Small mode orbs, under a twin dial. */
+.climate-modes[data-small='true'] {
+  gap: calc(var(--u) * 0.8);
+}
+
+.climate-modes[data-small='true'] .climate-orb {
+  width: calc(var(--u) * 5.8);
+  height: calc(var(--u) * 5.8);
+  font-size: calc(var(--u) * 1);
+}
+
+.climate-modes[data-small='true'] .climate-orb svg {
+  width: calc(var(--u) * 2);
+  height: calc(var(--u) * 2);
+}
+
+/* A zone in a capsule */
+
+.climate-capsule {
+  display: grid;
+  gap: calc(var(--u) * 0.8);
+  padding: calc(var(--u) * 1) calc(var(--u) * 1.3);
+  border-radius: calc(var(--u) * 2.4) calc(var(--u) * 3) calc(var(--u) * 2.6) calc(var(--u) * 2.2);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  transition: box-shadow 400ms ease, border-color 400ms ease;
+}
+
+.climate-capsule[data-activity='heating'] {
+  border-color: rgb(253 186 116 / 0.6);
+  box-shadow: var(--glass-shadow), 0 0 36px rgb(249 115 22 / 0.4);
+}
+
+.climate-capsule[data-activity='cooling'] {
+  border-color: rgb(125 211 252 / 0.6);
+  box-shadow: var(--glass-shadow), 0 0 36px rgb(14 165 233 / 0.4);
+}
+
+.climate-capsule[data-activity='unavailable'] {
+  opacity: 0.55;
+}
+
+.climate-capsule-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.8);
+}
+
+.climate-capsule-icon {
+  width: calc(var(--u) * 1.8);
+  height: calc(var(--u) * 1.8);
+  flex-shrink: 0;
+}
+
+.climate-capsule-name {
+  font-size: calc(var(--u) * 1.15);
+  font-weight: 600;
+}
+
+.climate-capsule-status {
+  font-size: calc(var(--u) * 0.95);
+  color: rgb(255 255 255 / 0.75);
+}
+
+.climate-capsule[data-activity='heating'] .climate-capsule-status {
+  color: rgb(253 186 116);
+}
+
+.climate-capsule-temperature {
+  margin-left: auto;
+  padding-left: calc(var(--u) * 1);
+  font-size: calc(var(--u) * 2.2);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-capsule-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 1);
+}
+
+.climate-capsule-setpoint {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.5);
+  font-size: calc(var(--u) * 1.3);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-capsule-setpoint > span {
+  min-width: 3em;
+  text-align: center;
+}
+
+.climate-capsule-setpoint[data-changing='true'] > span {
+  text-shadow: 0 0 14px rgb(255 255 255 / 0.8);
+}
+
+.climate-capsule .climate-orb-small {
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 2.3);
+}
+
+.climate-capsule-modes {
+  display: flex;
+  gap: calc(var(--u) * 0.4);
+}
+
+.climate-chip {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 2.6);
+  height: calc(var(--u) * 2.6);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  transition: background 300ms ease, box-shadow 300ms ease;
+}
+
+.climate-chip svg {
+  width: 50%;
+  height: 50%;
+}
+
+.climate-chip:disabled {
+  opacity: 0.45;
+}
+
+.climate-chip[aria-pressed='true'][data-mode='heat'] {
+  background: rgb(249 115 22);
+  box-shadow: 0 0 18px rgb(249 115 22 / 0.7);
+}
+
+.climate-chip[aria-pressed='true'][data-mode='cool'] {
+  background: rgb(14 165 233);
+  box-shadow: 0 0 18px rgb(14 165 233 / 0.7);
+}
+
+.climate-chip[aria-pressed='true']:is([data-mode='heat_cool'], [data-mode='auto']) {
+  background: rgb(139 92 246);
+  box-shadow: 0 0 18px rgb(139 92 246 / 0.7);
+}
+
+.climate-chip[aria-pressed='true']:is([data-mode='dry'], [data-mode='fan_only']) {
+  background: rgb(20 184 166);
+}
+
+.climate-chip[aria-pressed='true'][data-mode='off'] {
+  background: rgb(100 116 139);
+}
+
+/* Status */
+
+.climate-status {
+  display: grid;
+  gap: calc(var(--u) * 0.6);
+  padding: calc(var(--u) * 1) calc(var(--u) * 1.6);
+  border-radius: calc(var(--u) * 2.6) calc(var(--u) * 3.2) calc(var(--u) * 2.8) calc(var(--u) * 2.4);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+}
+
+.climate-status-main {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+}
+
+.climate-status-icon {
+  flex-shrink: 0;
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  color: white;
+  fill: rgb(34 197 94);
+  stroke-width: 2.2;
+}
+
+.climate-status[data-ok='false'] .climate-status-icon {
+  fill: rgb(245 158 11);
+}
+
+.climate-status-title {
+  font-size: calc(var(--u) * 1.4);
+  font-weight: 600;
+  color: rgb(134 239 172);
+}
+
+.climate-status[data-ok='false'] .climate-status-title {
+  color: rgb(252 211 77);
+}
+
+.climate-status-detail {
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(255 255 255 / 0.82);
+}
+
+.climate-status-humidity {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.9);
+  padding-top: calc(var(--u) * 0.6);
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(255 255 255 / 0.78);
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-status-humidity svg {
+  width: 1.2em;
+  height: 1.2em;
+  color: rgb(147 197 253);
+}
+
+/* Modes */
+
+.climate-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1.1);
+}
+
+.climate-orb {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(var(--u) * 0.35);
+  width: calc(var(--u) * 7.2);
+  height: calc(var(--u) * 7.2);
+  border-radius: 50%;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  font-size: calc(var(--u) * 1.15);
+  font-weight: 550;
+  transition: transform 150ms ease, box-shadow 400ms ease, background 400ms ease, opacity 200ms ease;
+}
+
+.climate-orb svg {
+  width: calc(var(--u) * 2.5);
+  height: calc(var(--u) * 2.5);
+  stroke-width: 1.8;
+}
+
+.climate-orb:active {
+  transform: scale(0.94);
+}
+
+.climate-orb:disabled {
+  opacity: 0.45;
+}
+
+.climate-orb[aria-pressed='true'] {
+  --orb: 148 163 184;
+  border-color: rgb(255 255 255 / 0.45);
+}
+
+.climate-orb[aria-pressed='true'][data-mode='heat'] {
+  background: radial-gradient(circle at 34% 28%, rgb(254 215 170), rgb(249 115 22) 52%, rgb(194 65 12));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 3px rgb(253 186 116 / 0.45), 0 0 46px rgb(249 115 22 / 0.75);
+}
+
+.climate-orb[aria-pressed='true'][data-mode='cool'] {
+  background: radial-gradient(circle at 34% 28%, rgb(186 230 253), rgb(14 165 233) 52%, rgb(3 105 161));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 3px rgb(125 211 252 / 0.45), 0 0 46px rgb(14 165 233 / 0.75);
+}
+
+.climate-orb[aria-pressed='true']:is([data-mode='heat_cool'], [data-mode='auto']) {
+  background: radial-gradient(circle at 34% 28%, rgb(221 214 254), rgb(139 92 246) 52%, rgb(91 33 182));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 3px rgb(196 181 253 / 0.45), 0 0 46px rgb(139 92 246 / 0.7);
+}
+
+.climate-orb[aria-pressed='true']:is([data-mode='dry'], [data-mode='fan_only']) {
+  background: radial-gradient(circle at 34% 28%, rgb(167 243 208), rgb(20 184 166) 52%, rgb(15 118 110));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 3px rgb(94 234 212 / 0.45), 0 0 46px rgb(20 184 166 / 0.7);
+}
+
+.climate-orb[aria-pressed='true'][data-mode='off'] {
+  background: radial-gradient(circle at 34% 28%, rgb(226 232 240), rgb(100 116 139) 55%, rgb(51 65 85));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 0 0 3px rgb(203 213 225 / 0.35), 0 0 30px rgb(148 163 184 / 0.45);
+}
+
+/* Zones */
+
+.climate-zones {
+  display: grid;
+  gap: calc(var(--u) * 0.9);
+  padding: calc(var(--u) * 1.2) calc(var(--u) * 1.4) calc(var(--u) * 1.4);
+  border-radius: calc(var(--u) * 2.4) calc(var(--u) * 4.2) calc(var(--u) * 3.4) calc(var(--u) * 2.6) / calc(var(--u) * 2.6) calc(var(--u) * 3.2)
+    calc(var(--u) * 4) calc(var(--u) * 3);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+}
+
+.climate-zones-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.7);
+  padding-left: calc(var(--u) * 0.4);
+  font-size: calc(var(--u) * 1.35);
+  font-weight: 600;
+}
+
+.climate-zones-title svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.climate-zones-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: calc(var(--u) * 0.9);
+}
+
+.climate-zone {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: calc(var(--u) * 0.6);
+  padding: calc(var(--u) * 0.9) calc(var(--u) * 1.1);
+  border-radius: calc(var(--u) * 1.6) calc(var(--u) * 2) calc(var(--u) * 1.8) calc(var(--u) * 1.5);
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  text-align: left;
+  transition: background 500ms ease, box-shadow 400ms ease, transform 200ms ease, border-color 300ms ease;
+}
+
+.climate-zone:active {
+  transform: scale(0.97);
+}
+
+.climate-zone-icon {
+  width: calc(var(--u) * 1.6);
+  height: calc(var(--u) * 1.6);
+}
+
+.climate-zone-name {
+  overflow: hidden;
+  font-size: calc(var(--u) * 1.15);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.climate-zone-temperature {
+  grid-column: 1 / -1;
+  margin-top: calc(var(--u) * 0.25);
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 650;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.climate-zone-status {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  font-size: calc(var(--u) * 0.95);
+  color: rgb(255 255 255 / 0.75);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.climate-zone[data-activity='heating'] {
+  background: linear-gradient(160deg, rgb(251 146 60 / 0.75), rgb(234 88 12 / 0.45));
+  border-color: rgb(253 186 116 / 0.6);
+  box-shadow: 0 0 30px rgb(249 115 22 / 0.4);
+}
+
+.climate-zone[data-activity='cooling'] {
+  background: linear-gradient(160deg, rgb(56 189 248 / 0.65), rgb(2 132 199 / 0.4));
+  border-color: rgb(125 211 252 / 0.6);
+  box-shadow: 0 0 30px rgb(14 165 233 / 0.4);
+}
+
+.climate-zone[data-activity='unavailable'] {
+  opacity: 0.5;
+}
+
+.climate-zone[aria-pressed='true'] {
+  border-color: rgb(255 255 255 / 0.85);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85), 0 10px 30px -10px rgb(0 0 20 / 0.5);
+}
+
+.climate-zone[aria-pressed='true'][data-activity='heating'] {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85), 0 0 40px rgb(249 115 22 / 0.6);
+}
+
+.climate-zone[aria-pressed='true'][data-activity='cooling'] {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85), 0 0 40px rgb(14 165 233 / 0.6);
+}
+
+.climate-zone[aria-pressed='true']:not([data-activity='heating'], [data-activity='cooling']) {
+  background: rgb(255 255 255 / 0.18);
+}
+
+/* A bright sky: darker glass, so white text keeps its contrast. */
+.climate[data-bright='true'] {
+  --glass: linear-gradient(155deg, rgb(28 46 88 / 0.44), rgb(18 32 68 / 0.3) 60%, rgb(28 46 88 / 0.38));
+  --glass-edge: rgb(255 255 255 / 0.3);
+}
+
+.climate[data-bright='true'] .climate-layout {
+  text-shadow: 0 1px 10px rgb(0 0 30 / 0.55);
+}
+
+.climate[data-bright='true'] .climate-hours,
+.climate[data-bright='true'] .climate-zone:not([data-activity='heating'], [data-activity='cooling']) {
+  background: rgb(18 32 68 / 0.3);
+}
+
+.climate[data-bright='true'] .climate-dial::before {
+  background: radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.02) 62%), rgb(16 24 60 / 0.4);
+}
+
+.climate[data-bright='true'] .climate-status-title {
+  color: rgb(187 247 208);
+}
+
+/* Narrow zone cards: the name and status need the room more than the icon. */
+@media (max-width: 639px) {
+  .climate-zone {
+    grid-template-columns: minmax(0, 1fr);
+    padding: calc(var(--u) * 0.8) calc(var(--u) * 0.85);
+  }
+
+  .climate-zone-name {
+    font-size: calc(var(--u) * 1.05);
+  }
+
+  .climate-zone-icon {
+    display: none;
+  }
+
+  .climate-zone-status {
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .climate-scene,
+  .climate-scene *,
+  .climate-orb,
+  .climate-zone,
+  .climate-target {
+    transition: none !important;
+  }
+}

@@ -27,11 +27,14 @@ const livingRoomLights = [
   'light.living_room_corridor_light',
   'light.living_room_tv_decoration_light',
 ]
+// light.loft_corridor_light is the guest bedroom's recess light, whatever
+// its ID says: Home Assistant places it in the Guest Bedroom.
+const guestLights = ['light.loft_corridor_light', 'light.guest_bedroom_floor_light', 'light.guest_bedroom_guest_bedroom_idol_lights']
 const kitchenLights = ['light.tz3000_ckkbyyn6_ts0001', 'light.tz3000_ckkbyyn6_ts0001_2', 'light.tz3000_ckkbyyn6_ts0001_3', 'light.range_light']
 
 /**
  * The wall tablet in the downstairs living space: the living room, kitchen,
- * and dining room, who is at the door, the yard, the garage, the home's
+ * dining room, and guest bedroom, who is at the door, the yard, the garage, the home's
  * energy, and the leak sensors.
  *
  * The garage door, locks, alarm, and vacuum are shown but not controlled
@@ -81,6 +84,18 @@ export default function DownstairsDashboard() {
             <LightTile entity="light.tz3000_ckkbyyn6_ts0001_3" name="Dining recess" />
             <LightTile entity="light.range_light" name="Range" />
             <MediaTile entity="media_player.kitchen_kitchen_home_pod" name="HomePod" />
+          </Grid>
+        </Section>
+
+        <Section title="Guest bedroom" aside={<RoomSummary lights={guestLights} />}>
+          <Grid>
+            <LightTile entity="light.loft_corridor_light" name="Recess lights" />
+            <LightTile entity="light.guest_bedroom_floor_light" name="Floor lamp" />
+            <LightTile entity="light.guest_bedroom_guest_bedroom_idol_lights" name="Idol lights" />
+            <SceneButton entity="scene.bright_guest_bedroom" name="Bright guest bedroom" icon={Sun} accent={accents.light} />
+            <SceneButton entity="scene.guest_bedroom_dark" name="Guest bedroom dark" icon={Moon} accent={accents.neutral} />
+            <SceneButton entity="scene.idol_lights_on" name="Idol lights on" icon={Sparkles} accent={accents.light} />
+            <SceneButton entity="scene.idol_lights_off" name="Idol lights off" icon={Moon} accent={accents.neutral} />
           </Grid>
         </Section>
 

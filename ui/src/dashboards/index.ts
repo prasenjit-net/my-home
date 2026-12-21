@@ -27,7 +27,7 @@ export const dashboards: DashboardDefinition[] = [
   {
     slug: 'downstairs',
     title: 'Downstairs',
-    description: 'The living room, kitchen, and dining room, the door and the yard, the garage, energy, and leak sensors.',
+    description: 'The living room, kitchen, dining room, and guest bedroom, the door and the yard, the garage, energy, and leak sensors.',
     component: lazy(() => import('./DownstairsDashboard')),
   },
   {

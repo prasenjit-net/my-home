@@ -7,6 +7,9 @@ before:
 
 builds:
   - binary: "{{ .ProjectName }}"
+    # SQLite is pure Go (modernc), so binaries are static and run on distroless.
+    env:
+      - CGO_ENABLED=0
     ldflags:
       - -s -w
       - -X github.com/prasenjit-net/my-home/internal/version.Version={{ .Version }}
@@ -29,6 +32,25 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+dockers_v2:
+  - images:
+      - docker.io/prasenjitnet/my-home
+    tags:
+      - "{{ .Version }}"
+      - "{{ .Major }}.{{ .Minor }}"
+      - latest
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: Home automation, AI assistant, and voice conversations
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: Apache-2.0
 
 checksum:
   name_template: checksums.txt

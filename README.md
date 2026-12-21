@@ -7,15 +7,18 @@ my-home is a personal project for home automation, an AI assistant, and voice co
 Use Go 1.26.12+, Node.js 26, and npm.
 
 ```bash
-cp .env.example .env
 make install-deps
+make init        # asks for each setting; `make init ARGS=-y` accepts every default
 make dev-all
 ```
+
+`my-home init` writes `config.yaml` for settings and `.env` for API keys and tokens. It shows each default in brackets: my-home's default, or the current value when the files already exist. Press Enter to keep it. Keys and tokens are read without echo, and `.env` is readable only by you. A rerun keeps settings it doesn't ask about, and other variables in `.env`. `-y` accepts every default without asking and creates only missing files. Add `--force` to rewrite existing files with their current values.
 
 Open the dashboard at [localhost:8080](http://localhost:8080). The Go server proxies UI requests to Vite during development and handles API requests under `/api`.
 
 | Command | Purpose |
 | --- | --- |
+| `make init` | Set up `config.yaml` and `.env` |
 | `make dev` | Start the Go server with Vite proxy support |
 | `make dev-ui` | Start the Vite development server |
 | `make test` | Run Go tests |

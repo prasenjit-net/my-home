@@ -74,7 +74,7 @@ install-deps:
 	@echo "✓ Dependencies installed"
 
 init:
-	$(GO) run . init $(if $(CONFIG),--config $(CONFIG),)
+	$(GO) run . init $(ARGS)
 
 clean:
 	rm -rf $(BUILD_DIR) $(UI_DIR)/node_modules coverage.out coverage.html
@@ -93,3 +93,4 @@ help:
 	@echo "  lint        Run go vet"
 	@echo "  lint-ui     Run frontend lint"
 	@echo "  install-deps Install Go and UI dependencies"
+	@echo "  init        Set up config.yaml and .env (ARGS=-y accepts every default)"

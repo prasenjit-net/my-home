@@ -102,7 +102,7 @@ Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a 
 
 Dashboards show your home live and let you control it. Each opens full-screen at its own address, such as [localhost:8080/d/entities](http://localhost:8080/d/entities), for a wall tablet or a phone. **Home dashboards** in the navigation lists them. They update the moment something changes in Home Assistant, without reloading. When the server is redeployed, an open dashboard reloads itself to pick up the new code.
 
-Dashboards are written in code, not configured in the UI. To add one, write a component in `ui/src/dashboards/` and list it in `ui/src/dashboards/index.ts`. Inside it, `useEntity('light.kitchen')` returns that entity live, and `useCallService()` changes it. The page streams only the entities its components use, so a dashboard never lists them separately. **All entities** (`/d/entities`) lists every entity, which helps when looking up IDs. **Downstairs** (`/d/downstairs`) is the dashboard for the downstairs living space, and a model for others.
+Dashboards are written in code, not configured in the UI. To add one, write a component in `ui/src/dashboards/` and list it in `ui/src/dashboards/index.ts`. Inside it, `useEntity('light.kitchen')` returns that entity live, and `useCallService()` changes it. The page streams only the entities its components use, so a dashboard never lists them separately. **All entities** (`/d/entities`) lists every entity, which helps when looking up IDs. **Downstairs** (`/d/downstairs`) and **Upstairs** (`/d/upstairs`) are the dashboards for each floor, and models for others.
 
 ```tsx
 const kitchen = useEntity('light.kitchen')

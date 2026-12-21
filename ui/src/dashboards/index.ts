@@ -31,6 +31,14 @@ export const dashboards: DashboardDefinition[] = [
     component: lazy(() => import('./DownstairsDashboard')),
   },
   {
+    slug: 'upstairs',
+    title: 'Upstairs',
+    description: 'The bedrooms, the loft, the office, and the bathrooms, with bedtime scenes first.',
+    // Outside bedrooms: dim earlier, and further.
+    kiosk: { dim: { from: '21:00', to: '07:00', brightness: 0.12 } },
+    component: lazy(() => import('./UpstairsDashboard')),
+  },
+  {
     slug: 'gallery',
     title: 'Tile gallery',
     description: 'Every tile, running against a pretend home, so you can try them without touching real devices.',

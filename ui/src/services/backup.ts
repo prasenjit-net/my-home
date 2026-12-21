@@ -42,7 +42,7 @@ export const backupApi = {
     const response = await fetch(`${API_BASE}/admin/backup`)
     if (!response.ok) await handleResponse(response)
     const blob = await response.blob()
-    const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'my-home-backup.json'
+    const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'my-home-backup.zip'
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -54,9 +54,19 @@ export const backupApi = {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     return name
   },
-  /** Uploads a backup to be checked. Nothing changes until it is confirmed. */
+  /**
+   * Uploads a backup, the zip file or the JSON file inside it, to be checked.
+   * Nothing changes until it is confirmed. The server tells zip from JSON by
+   * the file's contents, since browsers label zip files differently.
+   */
   upload: async (file: File) =>
-    handleResponse<StagedRestore>(await fetch(`${API_BASE}/admin/restore`, { method: 'POST', headers: json, body: file })),
+    handleResponse<StagedRestore>(
+      await fetch(`${API_BASE}/admin/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      }),
+    ),
   confirm: async (token: string, password: string) => {
     const response = await fetch(`${API_BASE}/admin/restore/${encodeURIComponent(token)}`, {
       method: 'POST',

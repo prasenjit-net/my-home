@@ -70,10 +70,11 @@ func TestDownloadIsAnAttachment(t *testing.T) {
 	s := populated(t)
 	alice, _, _ := s.users.Store().UserByUsername(t.Context(), "alice")
 	res := newTestAPI(t, s, alice).do(http.MethodGet, "/backup", "", nil)
-	if res.Code != http.StatusOK || !strings.HasPrefix(res.Header().Get("Content-Disposition"), `attachment; filename="my-home-backup-`) {
+	if res.Code != http.StatusOK || res.Header().Get("Content-Type") != "application/zip" ||
+		res.Header().Get("Content-Disposition") != `attachment; filename="my-home-backup-20261221-103000.zip"` {
 		t.Fatalf("download = %d %v", res.Code, res.Header())
 	}
-	if doc := decode(t, res.Body.Bytes()); doc["created_by"] != "alice" {
+	if doc := decode(t, unzip(t, res.Body.Bytes())); doc["created_by"] != "alice" {
 		t.Fatalf("created_by = %v", doc["created_by"])
 	}
 }
@@ -155,6 +156,9 @@ func TestUploadRefusals(t *testing.T) {
 	api := newTestAPI(t, s, admin)
 	if code, _, raw := api.upload([]byte("not json")); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "not valid JSON") {
 		t.Fatalf("not JSON = %d %s", code, raw)
+	}
+	if res := api.do(http.MethodPost, "/restore", "application/zip", makeZip(t)); res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("empty zip = %d", res.Code)
 	}
 	if res := api.do(http.MethodPost, "/restore", "text/plain", []byte("{}")); res.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("text upload = %d", res.Code)

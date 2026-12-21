@@ -1,6 +1,6 @@
 # Backup and restore plan
 
-Admins can download everything my-home stores as one JSON file, and load such a file back, replacing what is there. Both work from an admin page and from the command line. Backups are manual for now. Scheduled backups to cloud storage come later.
+Admins can download everything my-home stores as a zip file holding one JSON file, and load such a file back, replacing what is there. Both work from an admin page and from the command line. Backups are manual for now. Scheduled backups to cloud storage come later.
 
 ## What a backup holds
 
@@ -17,7 +17,7 @@ The user commands create only the user tables, so a server that was never starte
 
 ## File format
 
-`my-home-backup-20261221-103000.json`:
+A backup downloads as `my-home-backup-20261221-103000.zip`, compressed with deflate. It holds one file, `my-home-backup-20261221-103000.json`:
 
 ```json
 {
@@ -36,6 +36,7 @@ The user commands create only the user tables, so a server that was never starte
 ```
 
 - Each row is an object keyed by column name. Text is a string, integers are numbers, and NULL is `null`. Columns that already hold JSON, such as task definitions, stay strings, so they come back byte for byte.
+- A restore takes the zip file, or the JSON file alone, telling them apart by their first bytes, since browsers label zip files differently. A zip file must hold exactly one file; folders and the `__MACOSX` and `.DS_Store` entries macOS adds when it zips a file are ignored. A zip file is read from disk, because its directory is at its end: the command line reads a file in place, and an upload is copied to the data folder first. A backup that would grow past 4 GB unzipped is refused, so a small file cannot fill the disk.
 - The export reads every table in one read transaction, so the file is a snapshot of one moment while the app keeps running. It is written table by table and never held in memory whole.
 
 ## Restore
@@ -44,7 +45,7 @@ The UI and the CLI share these steps:
 
 1. **Check the file.** `format` and `format_version` must match. The schema versions must not be newer than this build. Unknown tables and columns are refused. Column names in SQL come from our own schema, never from the file.
 2. **Build a staging database** in the data folder. Migrate it to the backup's schema versions, insert the rows (CHECK constraints refuse bad values and invalid JSON), migrate it the rest of the way, and sync the built-in templates. Check foreign keys, and require at least one enabled admin. Notifications still pending in the backup are marked suppressed, so they are not sent twice.
-3. **Keep a safety copy.** Export the current data to `data/backups/pre-restore-<time>.json`, keeping the last three. This is the undo.
+3. **Keep a safety copy.** Export the current data to `data/backups/pre-restore-<time>.zip`, keeping the last three. This is the undo.
 4. **Replace.** Pause the task runtime. In one transaction, attach the staging database and replace every table's rows, with deferred foreign keys checked before commit. Any failure rolls back and changes nothing. Clear all sessions, then start the runtime again with a fresh boot ID, so its recovery reconciles runs that were in progress in the backup.
 5. **Clean up.** Delete the staging database. Log who restored which backup, with row counts.
 
@@ -69,7 +70,7 @@ Admin-only, behind `RequireAdmin` and cross-origin protection.
 
 | Route | Does |
 | --- | --- |
-| `GET /api/admin/backup` | Streams the JSON file as a download |
+| `GET /api/admin/backup` | Streams the zip file as a download |
 | `POST /api/admin/restore` | Uploads a backup (at most 100 MB, Cloudflare's request limit), runs steps 1 and 2, and returns a token valid for 10 minutes, a summary of the backup, the current counts, `mode` (`empty` or `replace`), and `requires_password` |
 | `POST /api/admin/restore/{token}` | Confirms. With `mode: replace` it needs `{ "password": "…" }`. Wrong passwords count against the sign-in rate limiter |
 | `DELETE /api/admin/restore/{token}` | Cancels, deleting the staging database |
@@ -88,12 +89,12 @@ These routes lift the server's 15-second read and write deadlines so large files
 
 ## CLI
 
-- `my-home backup [--out file]` writes `my-home-backup-<time>.json`, or stdout with `--out -`. It is safe while the server runs: `docker exec my-home my-home backup --out - > backup.json`.
+- `my-home backup [--out file]` writes `my-home-backup-<time>.zip`, or stdout with `--out -`. It is safe while the server runs: `docker exec my-home my-home backup --out - > backup.zip`.
 - `my-home restore <file|->` shows the summary and asks you to type `RESTORE`, unless `--yes`. No password: shell access to the server already grants everything. The server must be stopped, because the CLI cannot pause a running server's tasks. The server holds a lock on `<database>.lock` while it runs, and the CLI refuses while it is held. The restore holds the same lock, so a server cannot start during one, and two servers cannot share a database:
 
   ```sh
   docker compose stop my-home
-  docker compose run --rm -v ./backup.json:/backup.json:ro my-home restore /backup.json
+  docker compose run --rm -v ./backup.zip:/backup.zip:ro my-home restore /backup.zip
   docker compose start my-home
   ```
 
@@ -112,7 +113,8 @@ These routes lift the server's 15-second read and write deadlines so large files
 
 - A backup followed by a restore gives back the same data, without sessions.
 - A backup made at an older schema restores and is migrated.
-- Refused: a newer schema, an unknown table or column, a bad value, a broken reference, no enabled admin (UI only), and a file that is not JSON.
+- Refused: a newer schema, an unknown table or column, a bad value, a broken reference, no enabled admin (UI only), a file that is not JSON, a damaged zip file, one holding no file or more than one, and one that unzips past the limit.
+- The zip file and the JSON file inside it both restore, as does a zip file macOS made.
 - A failure during apply leaves the live data untouched, and the safety copy exists first.
 - The empty and replace cases are decided correctly, including data that appears between upload and confirmation.
 - Refused: a wrong or missing password in the replace case, non-admins, other sites' pages, and expired tokens.

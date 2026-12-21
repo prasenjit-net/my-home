@@ -51,17 +51,17 @@ A sign-in lasts while the device is used at least once every 30 days, for up to 
 An admin backs up and restores everything my-home stores on the **Backup** page, or on the server:
 
 ```bash
-my-home backup                                   # writes my-home-backup-<time>.json
-docker exec my-home my-home backup --out - > my-home-backup.json
+my-home backup                                   # writes my-home-backup-<time>.zip
+docker exec my-home my-home backup --out - > my-home-backup.zip
 ```
 
-A backup is one JSON file with every account, task, template, and run. It leaves out sign-ins, and `config.yaml` and `.env`, so back those up separately. The file holds password hashes: keep it somewhere safe. A backup made by an older version restores into a newer one. A newer one is refused.
+A backup is a zip file holding one JSON file with every account, task, template, and run. Either the zip file or the JSON file restores. It leaves out sign-ins, and `config.yaml` and `.env`, so back those up separately. The file holds password hashes: keep it somewhere safe. A backup made by an older version restores into a newer one. A newer one is refused.
 
 Restoring wipes everything on the server and replaces it with the backup. my-home first saves the data it replaces in a `backups` folder next to the database, keeping the last three copies, and everyone signs in again afterwards. On the **Backup** page, a server that already holds data asks for your password. On a new server, create an admin with `my-home user add <username> --admin`, sign in, and restore: you then sign in with an account from the backup. The page takes backups of up to 100 MB. A command-line restore takes any size, but only while the server is stopped:
 
 ```bash
 docker compose stop my-home
-docker compose run --rm -v ./my-home-backup.json:/backup.json:ro my-home restore /backup.json
+docker compose run --rm -v ./my-home-backup.zip:/backup.zip:ro my-home restore /backup.zip
 docker compose start my-home
 ```
 

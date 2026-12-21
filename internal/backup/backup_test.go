@@ -1,10 +1,12 @@
 package backup
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -103,13 +105,66 @@ func (s *server) count(t *testing.T, table string) int {
 	return n
 }
 
+// export makes a backup as the page and the command line do: a zip file.
 func (s *server) export(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	if _, err := s.manager.Export(t.Context(), &buf, "alice"); err != nil {
+	if _, err := s.manager.Export(t.Context(), &buf, "alice", testTime); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// exportJSON makes a backup as the JSON file a zip file holds.
+func (s *server) exportJSON(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if _, err := Export(t.Context(), s.manager.db, &buf, Meta{CreatedBy: "alice", AppVersion: "v-test", Now: testTime}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+type zipEntry struct{ name, body string }
+
+func makeZip(t *testing.T, entries ...zipEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	for _, entry := range entries {
+		file, err := archive.Create(entry.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Write([]byte(entry.body))
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// unzip returns the one file a backup's zip file holds, checking its name.
+func unzip(t *testing.T, data []byte) []byte {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("backup is not a zip file: %v", err)
+	}
+	if len(archive.File) != 1 || !strings.HasPrefix(archive.File[0].Name, "my-home-backup-") && !strings.HasPrefix(archive.File[0].Name, "pre-restore-") ||
+		!strings.HasSuffix(archive.File[0].Name, ".json") || archive.File[0].Method != zip.Deflate {
+		t.Fatalf("zip entries = %+v", archive.File)
+	}
+	file, err := archive.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	body, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
 }
 
 // populated is a server with two accounts, a session, and a task that has
@@ -136,7 +191,7 @@ func decode(t *testing.T, data []byte) map[string]any {
 func TestBackupRestoresIntoAnotherServer(t *testing.T) {
 	source := populated(t)
 	data := source.export(t)
-	doc := decode(t, data)
+	doc := decode(t, unzip(t, data))
 	if doc["format"] != Format || doc["format_version"] != float64(FormatVersion) || doc["created_by"] != "alice" || doc["app_version"] != "v-test" {
 		t.Fatalf("header = %v", doc)
 	}
@@ -176,7 +231,7 @@ func TestBackupRestoresIntoAnotherServer(t *testing.T) {
 		t.Fatalf("bob must be gone, got %v", err)
 	}
 	target.signIn(t, "alice")
-	restored := decode(t, target.export(t))["tables"]
+	restored := decode(t, unzip(t, target.export(t)))["tables"]
 	if !reflect.DeepEqual(restored, tables) {
 		t.Fatalf("restored tables differ:\n got %v\nwant %v", restored, tables)
 	}
@@ -185,7 +240,7 @@ func TestBackupRestoresIntoAnotherServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(copyData), `"username":"bob"`) {
+	if !strings.HasSuffix(result.SafetyCopy, ".zip") || !strings.Contains(string(unzip(t, copyData)), `"username":"bob"`) {
 		t.Fatalf("the safety copy must hold the replaced data:\n%s", copyData)
 	}
 	if info, _ := os.Stat(result.SafetyCopy); info.Mode().Perm() != 0o600 {
@@ -244,7 +299,7 @@ func TestRestoreMigratesAnOlderBackup(t *testing.T) {
 
 func TestStageRefusesBadBackups(t *testing.T) {
 	source := populated(t)
-	valid := source.export(t)
+	valid := source.exportJSON(t)
 	edit := func(change func(doc map[string]any)) string {
 		doc := decode(t, valid)
 		change(doc)
@@ -277,6 +332,10 @@ func TestStageRefusesBadBackups(t *testing.T) {
 		{"object value", edit(func(d map[string]any) { firstUser(d)["role"] = map[string]any{} }), "an object in its role column"},
 		{"broken reference", edit(func(d map[string]any) { tablesOf(d)["tasks"] = []any{} }), "refers to a row"},
 		{"trailing data", string(valid) + "{}", "more after"},
+		{"damaged zip", "PK\x03\x04 this is not the rest of a zip file", "not a zip file"},
+		{"empty zip", string(makeZip(t)), "holds no backup"},
+		{"zip of two files", string(makeZip(t, zipEntry{"a.json", string(valid)}, zipEntry{"b.json", string(valid)})), "holds 2 files"},
+		{"zip of a bad backup", string(makeZip(t, zipEntry{"backup.json", "not json"})), "not valid JSON"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -347,8 +406,8 @@ func TestSafetyCopiesAreLimited(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	copies, _ := filepath.Glob(filepath.Join(target.manager.Dir(), "pre-restore-*.json"))
-	if len(copies) != safetyCopies || !strings.HasSuffix(copies[len(copies)-1], "pre-restore-20261221-103400.json") {
+	copies, _ := filepath.Glob(filepath.Join(target.manager.Dir(), "pre-restore-*.zip"))
+	if len(copies) != safetyCopies || !strings.HasSuffix(copies[len(copies)-1], "pre-restore-20261221-103400.zip") {
 		t.Fatalf("copies = %v", copies)
 	}
 }
@@ -440,7 +499,7 @@ func TestBackupBeforeTheServerFirstStarted(t *testing.T) {
 	}
 	defer manager.Close()
 	var buf bytes.Buffer
-	summary, err := manager.Export(t.Context(), &buf, "alice")
+	summary, err := manager.Export(t.Context(), &buf, "alice", testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,4 +515,87 @@ func TestBackupBeforeTheServerFirstStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	target.signIn(t, "alice")
+}
+
+// A zip file as macOS makes it holds extra entries beside the backup, and
+// a backup may also be restored from the JSON file alone.
+func TestStageAcceptsZipAndJSON(t *testing.T) {
+	source := populated(t)
+	plain := source.exportJSON(t)
+	for name, data := range map[string][]byte{
+		"zip":        source.export(t),
+		"JSON":       plain,
+		"macOS zip":  makeZip(t, zipEntry{"backup/", ""}, zipEntry{"backup/my-home-backup.json", string(plain)}, zipEntry{"__MACOSX/backup/._my-home-backup.json", "x"}, zipEntry{"backup/.DS_Store", "x"}),
+		"stored zip": storedZip(t, plain),
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := newServer(t)
+			staged, err := target.manager.Stage(t.Context(), bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer staged.Discard()
+			if staged.Summary.Counts["users"] != 2 {
+				t.Fatalf("staged = %+v", staged.Summary)
+			}
+			if left := leftovers(target.manager.Dir()); len(left) != 1 {
+				t.Fatalf("only the staging database may stay, got %v", left)
+			}
+		})
+	}
+}
+
+func storedZip(t *testing.T, body []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	file, err := archive.CreateHeader(&zip.FileHeader{Name: "my-home-backup.json", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Write(body)
+	archive.Close()
+	return buf.Bytes()
+}
+
+// The command line restores from a file, which is unzipped in place.
+func TestStageUnzipsAFileInPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup.zip")
+	if err := os.WriteFile(path, populated(t).export(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	target := newServer(t)
+	staged, err := target.manager.Stage(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Discard()
+	if matches, _ := filepath.Glob(filepath.Join(target.manager.Dir(), uploadPattern)); len(matches) != 0 {
+		t.Fatalf("a file needs no copy, got %v", matches)
+	}
+}
+
+func TestStageRefusesAZipBomb(t *testing.T) {
+	plain := populated(t).exportJSON(t)
+	defer func(limit int64) { maxUnzipped = limit }(maxUnzipped)
+	maxUnzipped = int64(len(plain)) - 1
+	target := newServer(t)
+	_, err := target.manager.Stage(t.Context(), bytes.NewReader(makeZip(t, zipEntry{"backup.json", string(plain)})))
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "unzipped") {
+		t.Fatalf("err = %v", err)
+	}
+	maxUnzipped = int64(len(plain))
+	staged, err := target.manager.Stage(t.Context(), bytes.NewReader(makeZip(t, zipEntry{"backup.json", string(plain)})))
+	if err != nil {
+		t.Fatalf("a backup exactly at the limit = %v", err)
+	}
+	staged.Discard()
+	if left := leftovers(target.manager.Dir()); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
 }

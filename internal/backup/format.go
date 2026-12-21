@@ -68,9 +68,10 @@ func invalidf(format string, args ...any) error {
 // restore, is under way.
 var ErrBusy = errors.New("another backup or restore is under way; try again when it finishes")
 
-// FileName is the name a backup made at t is saved under.
+// FileName is the name a backup made at t is saved under: a zip file
+// holding the JSON backup.
 func FileName(t time.Time) string {
-	return "my-home-backup-" + t.UTC().Format("20060102-150405") + ".json"
+	return "my-home-backup-" + t.UTC().Format("20060102-150405") + ".zip"
 }
 
 // Describe says what counts holds in a few words, such as "3 people, 12

@@ -1,6 +1,8 @@
 package backup
 
 import (
+	"archive/zip"
+	"compress/flate"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -18,8 +20,12 @@ import (
 	"github.com/prasenjit-net/my-home/internal/tasks"
 )
 
-// stagingPattern names staging databases, so leftovers can be found.
-const stagingPattern = ".restore-*.db"
+// stagingPattern names staging databases, and uploadPattern zipped uploads
+// copied to disk to be unzipped, so leftovers can be found.
+const (
+	stagingPattern = ".restore-*.db"
+	uploadPattern  = ".restore-*.zip"
+)
 
 // Staged is a backup that passed every check and waits, as a staging
 // database migrated to this version, to replace the live data.
@@ -58,7 +64,7 @@ type header struct {
 	Schema        Schema    `json:"schema"`
 }
 
-// Stage reads a backup from r and loads it into a new staging database in
+// Stage reads a backup from r, unzipping it first if it is a zip file, and loads it into a new staging database in
 // dir. It builds the database at the backup's schema versions, loads the
 // rows, where the schema's constraints refuse bad values, checks that
 // references between rows hold, and then migrates the database to this
@@ -67,6 +73,11 @@ func Stage(ctx context.Context, r io.Reader, dir string, now time.Time) (*Staged
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	backup, closeBackup, err := openBackup(r, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer closeBackup()
 	file, err := os.CreateTemp(dir, stagingPattern)
 	if err != nil {
 		return nil, err
@@ -88,7 +99,7 @@ func Stage(ctx context.Context, r io.Reader, dir string, now time.Time) (*Staged
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
-	h, err := load(ctx, db, json.NewDecoder(r))
+	h, err := load(ctx, db, json.NewDecoder(backup))
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +191,10 @@ func load(ctx context.Context, db *sql.DB, dec *json.Decoder) (header, error) {
 	if err := expectDelim(dec, '}'); err != nil {
 		return h, err
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+	if _, err := dec.Token(); err == nil {
 		return h, invalidf("The file has more after the backup ends.")
+	} else if !errors.Is(err, io.EOF) {
+		return h, decodeError(err, "the file")
 	}
 	if !loaded {
 		if err := checkHeader(h, hasSchema); err != nil {
@@ -428,6 +441,8 @@ func decodeError(err error, where string) error {
 		return invalidf("The file is not valid JSON: %v (at byte %d).", syntax, syntax.Offset)
 	case errors.As(err, &typeErr):
 		return invalidf("The file is not a my-home backup: %s holds %s where %s belongs.", where, typeErr.Value, typeErr.Type)
+	case errors.Is(err, zip.ErrChecksum), errors.Is(err, zip.ErrFormat), errors.As(err, new(flate.CorruptInputError)):
+		return invalidf("The zip file is damaged: %v.", err)
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
 		return invalidf("The file ends before the backup does. It may have been cut short.")
 	}
@@ -436,6 +451,6 @@ func decodeError(err error, where string) error {
 
 // leftovers lists staging databases in dir that an earlier process left.
 func leftovers(dir string) []string {
-	matches, _ := filepath.Glob(filepath.Join(dir, stagingPattern+"*"))
+	matches, _ := filepath.Glob(filepath.Join(dir, ".restore-*"))
 	return matches
 }

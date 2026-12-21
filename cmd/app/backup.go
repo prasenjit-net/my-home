@@ -28,16 +28,17 @@ var (
 
 var backupCmd = &cobra.Command{
 	Use:   "backup",
-	Short: "Write everything my-home stores to a JSON file",
-	Long: `Write everything my-home stores to one JSON file: accounts, tasks, templates,
-and run history. Sessions are left out, as are config.yaml and .env.
+	Short: "Write everything my-home stores to a zip file",
+	Long: `Write everything my-home stores to a zip file holding one JSON file: accounts,
+tasks, templates, and run history. Sessions are left out, as are config.yaml
+and .env.
 
 The file holds password hashes. Keep it somewhere safe.
 
 This works while the server runs.`,
 	Example: `  my-home backup
   my-home backup --out /backups/home.json
-  docker exec my-home my-home backup --out - > my-home-backup.json`,
+  docker exec my-home my-home backup --out - > my-home-backup.zip`,
 	Args: cobra.NoArgs,
 	RunE: runBackup,
 }
@@ -46,23 +47,23 @@ var restoreCmd = &cobra.Command{
 	Use:   "restore <file>",
 	Short: "Replace everything my-home stores with a backup",
 	Long: `Replace everything my-home stores with a backup made by my-home backup or the
-Backup page. Everything there now is wiped: accounts, tasks, templates, and run
+Backup page: the zip file, or the JSON file inside it. Everything there now is wiped: accounts, tasks, templates, and run
 history. A copy of it is saved first, in the backups folder next to the
 database. Everyone must sign in again afterwards.
 
 Stop the server first: restore refuses to run while it does. Give - as the file
 to read the backup from standard input, with --yes.`,
-	Example: `  my-home restore my-home-backup-20261221-103000.json
+	Example: `  my-home restore my-home-backup-20261221-103000.zip
 
   docker compose stop my-home
-  docker compose run --rm -v ./backup.json:/backup.json:ro my-home restore /backup.json
+  docker compose run --rm -v ./backup.zip:/backup.zip:ro my-home restore /backup.zip
   docker compose start my-home`,
 	Args: cobra.ExactArgs(1),
 	RunE: runRestore,
 }
 
 func init() {
-	backupCmd.Flags().StringVarP(&backupOut, "out", "o", "", "File to write, or - for standard output (default: my-home-backup-<time>.json)")
+	backupCmd.Flags().StringVarP(&backupOut, "out", "o", "", "File to write, or - for standard output (default: my-home-backup-<time>.zip)")
 	restoreCmd.Flags().BoolVarP(&restoreYes, "yes", "y", false, "Restore without asking to confirm")
 	rootCmd.AddCommand(backupCmd, restoreCmd)
 }
@@ -84,9 +85,10 @@ func runBackup(cmd *cobra.Command, _ []string) error {
 	}
 	defer manager.Close()
 
+	now := time.Now()
 	if backupOut == "-" {
 		out := bufio.NewWriter(cmd.OutOrStdout())
-		summary, err := manager.Export(ctx, out, cliActor)
+		summary, err := manager.Export(ctx, out, cliActor, now)
 		if err == nil {
 			err = out.Flush()
 		}
@@ -98,16 +100,16 @@ func runBackup(cmd *cobra.Command, _ []string) error {
 	}
 	target := backupOut
 	if target == "" {
-		target = backup.FileName(time.Now())
+		target = backup.FileName(now)
 	}
 	// Written beside the target and renamed into place, so a failure never
 	// leaves a partial file under the backup's name.
-	file, err := os.CreateTemp(filepath.Dir(target), ".my-home-backup-*.json")
+	file, err := os.CreateTemp(filepath.Dir(target), ".my-home-backup-*.zip")
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
 	}
 	defer os.Remove(file.Name())
-	summary, err := manager.Export(ctx, file, cliActor)
+	summary, err := manager.Export(ctx, file, cliActor, now)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

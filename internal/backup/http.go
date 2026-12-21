@@ -29,6 +29,13 @@ const (
 	transferTime = 30 * time.Minute
 )
 
+// uploadTypes are the content types a backup may be uploaded as. Which it
+// is, zip or JSON, is told from the file itself, since browsers label zip
+// files differently.
+var uploadTypes = map[string]bool{
+	"application/zip": true, "application/x-zip-compressed": true, "application/octet-stream": true, "application/json": true,
+}
+
 // PasswordChecker confirms the signed-in admin's password.
 type PasswordChecker interface {
 	ConfirmPassword(ctx context.Context, user auth.User, password string) error
@@ -82,9 +89,10 @@ func (h *Handler) download(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
 	extendDeadlines(w)
 	out := &trackingWriter{ResponseWriter: w}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+FileName(h.now())+`"`)
-	summary, err := h.manager.Export(r.Context(), out, user.Username)
+	at := h.manager.Now()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+FileName(at)+`"`)
+	summary, err := h.manager.Export(r.Context(), out, user.Username, at)
 	if err != nil {
 		if out.wrote {
 			// The status is sent, so the only way to say the file is
@@ -121,8 +129,8 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 	if !h.ready(w) {
 		return
 	}
-	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
-		writeError(w, http.StatusUnsupportedMediaType, "Send the backup as JSON.")
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || !uploadTypes[mediaType] {
+		writeError(w, http.StatusUnsupportedMediaType, "Send the backup as a zip or JSON file.")
 		return
 	}
 	user, _ := auth.UserFrom(r.Context())

@@ -41,7 +41,8 @@ function BackupCard() {
     <section className={clsx(card, 'space-y-4')}>
       <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Back up</h2>
       <p className="text-sm text-gray-600 dark:text-slate-300">
-        Downloads one JSON file holding everyone's accounts, every task and template, and the history of task runs.
+        Downloads a zip file holding everyone's accounts, every task and template, and the history of task runs, as
+        one JSON file.
       </p>
       <ul className="list-disc space-y-1 pl-5 text-sm text-gray-600 dark:text-slate-300">
         <li>Sign-ins are left out: after a restore, everyone signs in again.</li>
@@ -115,12 +116,13 @@ function RestoreCard() {
       {!staged && (
         <>
           <p className="text-sm text-gray-600 dark:text-slate-300">
-            Replace everything my-home stores with a backup. You see what the backup holds before anything changes.
+            Replace everything my-home stores with a backup: the zip file, or the JSON file inside it. You see what the
+            backup holds before anything changes.
           </p>
           <input
             ref={fileInput}
             type="file"
-            accept=".json,application/json"
+            accept=".zip,.json,application/zip,application/json"
             className="sr-only"
             id="backup-file"
             onChange={choose}

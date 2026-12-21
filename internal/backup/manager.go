@@ -108,14 +108,19 @@ func (m *Manager) RemoveLeftovers() {
 	}
 }
 
-// Export writes a backup of the live database to w.
-func (m *Manager) Export(ctx context.Context, w io.Writer, createdBy string) (Summary, error) {
+// Export writes a backup of the live database to w as a zip file, to be
+// saved under the name FileName(at). The JSON backup inside is named the
+// same, ending in .json.
+func (m *Manager) Export(ctx context.Context, w io.Writer, createdBy string, at time.Time) (Summary, error) {
 	if !m.busy.TryRLock() {
 		return Summary{}, ErrBusy
 	}
 	defer m.busy.RUnlock()
-	return Export(ctx, m.db, w, Meta{CreatedBy: createdBy, AppVersion: m.opts.AppVersion, Now: m.opts.Now()})
+	return ExportZip(ctx, m.db, w, Meta{CreatedBy: createdBy, AppVersion: m.opts.AppVersion, Now: at}, entryName(FileName(at)))
 }
+
+// Now is the manager's clock, for naming a backup passed to Export.
+func (m *Manager) Now() time.Time { return m.opts.Now() }
 
 // Stage checks a backup and loads it into a staging database. Discard the
 // result when it is not applied.
@@ -304,9 +309,9 @@ func (m *Manager) saveSafetyCopy(ctx context.Context) (string, error) {
 	var file *os.File
 	var path string
 	for i := 1; ; i++ {
-		path = filepath.Join(m.dir, base+".json")
+		path = filepath.Join(m.dir, base+".zip")
 		if i > 1 {
-			path = filepath.Join(m.dir, fmt.Sprintf("%s-%d.json", base, i))
+			path = filepath.Join(m.dir, fmt.Sprintf("%s-%d.zip", base, i))
 		}
 		var err error
 		file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -317,7 +322,8 @@ func (m *Manager) saveSafetyCopy(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	_, err := Export(ctx, m.db, file, Meta{CreatedBy: "restore safety copy", AppVersion: m.opts.AppVersion, Now: now})
+	_, err := ExportZip(ctx, m.db, file, Meta{CreatedBy: "restore safety copy", AppVersion: m.opts.AppVersion, Now: now},
+		entryName(filepath.Base(path)))
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
@@ -325,7 +331,7 @@ func (m *Manager) saveSafetyCopy(ctx context.Context) (string, error) {
 		os.Remove(path)
 		return "", err
 	}
-	copies, _ := filepath.Glob(filepath.Join(m.dir, "pre-restore-*.json"))
+	copies, _ := filepath.Glob(filepath.Join(m.dir, "pre-restore-*.zip"))
 	sort.Strings(copies)
 	for len(copies) > safetyCopies {
 		if err := os.Remove(copies[0]); err != nil {

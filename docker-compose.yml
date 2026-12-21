@@ -1,0 +1,51 @@
+# my-home behind Cloudflare Tunnel. cloudflared connects out to Cloudflare,
+# which serves https://your-domain and forwards requests to my-home over the
+# private "tunnel" network. my-home publishes no port, so the tunnel is the
+# only way in. See "Cloudflare Tunnel" in README.md.
+#
+# Needs, next to this file: config.yaml (with app.url set to your public
+# address), .env (my-home's keys and tokens), and cloudflared.env containing
+# TUNNEL_TOKEN=<the token from your tunnel's setup page>.
+
+services:
+  my-home:
+    image: prasenjitnet/my-home:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./.env:/app/.env:ro
+      - my-home-data:/data
+    tmpfs: [/tmp]
+    environment:
+      # Believe Cloudflare's report of the visitor's address, only from cloudflared.
+      APP_SERVER_CLIENTIPHEADER: CF-Connecting-IP
+      APP_SERVER_TRUSTEDPROXIES: 172.30.250.2
+    networks: [tunnel]
+    # To reach my-home on your LAN as well, such as from a wall tablet at
+    # http://192.168.1.20:8080, publish the port:
+    # ports: ["8080:8080"]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # TUNNEL_TOKEN stays out of my-home's environment.
+    env_file: cloudflared.env
+    networks:
+      tunnel:
+        ipv4_address: 172.30.250.2
+
+networks:
+  tunnel:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+
+volumes:
+  my-home-data:

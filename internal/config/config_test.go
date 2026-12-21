@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,9 @@ func TestRenderReadsBack(t *testing.T) {
 	cfg.Dashboard.AllowedPictures = []string{"camera.front_*"}
 	cfg.Dashboard.AllowedScripts = []string{"script.wind_down"}
 	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
+	cfg.Server.AllowedHosts = []string{"myhome.lan", "home.example.com"}
+	cfg.Server.ClientIPHeader = "CF-Connecting-IP"
+	cfg.Server.TrustedProxies = []string{"172.30.0.0/24", "::1"}
 	rendered, err := Render(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -65,5 +69,25 @@ func TestRenderReadsBack(t *testing.T) {
 	got, err := Load(v)
 	if err != nil || !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("read back %#v, %v\n%s", got, err, rendered)
+	}
+}
+
+func TestListsFromEnvironment(t *testing.T) {
+	t.Setenv("APP_SERVER_TRUSTEDPROXIES", "172.30.0.0/24,127.0.0.1")
+	t.Setenv("APP_SERVER_CLIENTIPHEADER", "CF-Connecting-IP")
+	v := viper.New()
+	SetDefaults(v)
+	v.SetEnvPrefix("APP")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	cfg, err := Load(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"172.30.0.0/24", "127.0.0.1"}; !reflect.DeepEqual(cfg.Server.TrustedProxies, want) {
+		t.Errorf("trustedProxies = %q, want %q", cfg.Server.TrustedProxies, want)
+	}
+	if cfg.Server.ClientIPHeader != "CF-Connecting-IP" {
+		t.Errorf("clientIPHeader = %q", cfg.Server.ClientIPHeader)
 	}
 }

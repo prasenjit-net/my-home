@@ -31,7 +31,8 @@ app:
   name: {{q .App.Name}}
   # development or production.
   env: {{q .App.Env}}
-  # The address people use to open my-home. Notifications link to it.
+  # The address people use to open my-home, such as https://home.example.com.
+  # Notifications link to it, and the server answers to its host name.
   url: {{q .App.URL}}
   description: {{q .App.Description}}
 
@@ -43,6 +44,13 @@ server:
   writeTimeout: {{dur .Server.WriteTimeout}}
   idleTimeout: {{dur .Server.IdleTimeout}}
   shutdownTimeout: {{dur .Server.ShutdownTimeout}}
+  # Host names the server answers to besides app.url's, localhost, IP
+  # addresses, and private names such as myhome.local.
+  allowedHosts: {{list .Server.AllowedHosts}}
+  # Behind Cloudflare Tunnel: CF-Connecting-IP, believed only from
+  # trustedProxies (addresses or CIDR ranges of cloudflared).
+  clientIPHeader: {{q .Server.ClientIPHeader}}
+  trustedProxies: {{list .Server.TrustedProxies}}
 
 logging:
   # debug, info, warn, or error.
@@ -93,7 +101,7 @@ func list(values []string) string {
 	quoted := make([]string, len(values))
 	for i, value := range values {
 		quoted[i] = scalar(value)
-		if strings.ContainsAny(value, ",[]{}") && !strings.HasPrefix(quoted[i], `"`) && !strings.HasPrefix(quoted[i], `'`) {
+		if strings.ContainsAny(value, ",[]{}:#") && !strings.HasPrefix(quoted[i], `"`) && !strings.HasPrefix(quoted[i], `'`) {
 			quoted[i] = `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 		}
 	}

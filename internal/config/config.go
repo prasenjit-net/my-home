@@ -56,6 +56,17 @@ type ServerConfig struct {
 	WriteTimeout    time.Duration `mapstructure:"writeTimeout" yaml:"writeTimeout"`
 	IdleTimeout     time.Duration `mapstructure:"idleTimeout" yaml:"idleTimeout"`
 	ShutdownTimeout time.Duration `mapstructure:"shutdownTimeout" yaml:"shutdownTimeout"`
+	// AllowedHosts lists host names the server answers to besides app.url's,
+	// localhost, IP addresses, and private names such as *.local. "*" allows
+	// any, which gives up the protection against DNS rebinding.
+	AllowedHosts []string `mapstructure:"allowedHosts" yaml:"allowedHosts"`
+	// ClientIPHeader names the header a proxy reports the client's address
+	// in, such as CF-Connecting-IP behind Cloudflare Tunnel. It is believed
+	// only from TrustedProxies, and empty means the connection's address.
+	ClientIPHeader string `mapstructure:"clientIPHeader" yaml:"clientIPHeader"`
+	// TrustedProxies lists the addresses or CIDR ranges of proxies, such as
+	// cloudflared, whose ClientIPHeader is believed.
+	TrustedProxies []string `mapstructure:"trustedProxies" yaml:"trustedProxies"`
 }
 
 type LoggingConfig struct {
@@ -93,6 +104,8 @@ func Default() Config {
 			WriteTimeout:    15 * time.Second,
 			IdleTimeout:     60 * time.Second,
 			ShutdownTimeout: 10 * time.Second,
+			AllowedHosts:    []string{},
+			TrustedProxies:  []string{},
 		},
 		Logging: LoggingConfig{
 			Level:  "info",
@@ -143,6 +156,9 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("server.writeTimeout", defaults.Server.WriteTimeout)
 	v.SetDefault("server.idleTimeout", defaults.Server.IdleTimeout)
 	v.SetDefault("server.shutdownTimeout", defaults.Server.ShutdownTimeout)
+	v.SetDefault("server.allowedHosts", defaults.Server.AllowedHosts)
+	v.SetDefault("server.clientIPHeader", defaults.Server.ClientIPHeader)
+	v.SetDefault("server.trustedProxies", defaults.Server.TrustedProxies)
 	v.SetDefault("logging.level", defaults.Logging.Level)
 	v.SetDefault("logging.format", defaults.Logging.Format)
 	v.SetDefault("ui.devProxyURL", defaults.UI.DevProxyURL)
@@ -162,7 +178,12 @@ func SetDefaults(v *viper.Viper) {
 
 func Load(v *viper.Viper) (Config, error) {
 	cfg := Default()
-	if err := v.Unmarshal(&cfg, viper.DecodeHook(mapstructure.StringToTimeDurationHookFunc())); err != nil {
+	// A list from an environment variable is comma-separated, such as
+	// APP_SERVER_TRUSTEDPROXIES=172.30.0.0/24,127.0.0.1.
+	hooks := mapstructure.ComposeDecodeHookFunc(
+		mapstructure.StringToTimeDurationHookFunc(), mapstructure.StringToSliceHookFunc(","),
+	)
+	if err := v.Unmarshal(&cfg, viper.DecodeHook(hooks)); err != nil {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 

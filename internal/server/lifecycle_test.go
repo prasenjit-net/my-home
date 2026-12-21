@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/homeassistant/hatest"
 	"github.com/prasenjit-net/my-home/internal/tasks"
 	"github.com/prasenjit-net/my-home/internal/version"
@@ -31,7 +30,7 @@ func TestAppRunsTasksThroughSharedHomeAssistantClient(t *testing.T) {
 	fake.SetState("light.office_desk_light", "on", map[string]any{"friendly_name": "Office desk light"})
 	t.Setenv("HOME_ASSISTANT_URL", fake.URL)
 	t.Setenv("HOME_ASSISTANT_TOKEN", hatest.Token)
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.Tasks.DatabasePath = filepath.Join(t.TempDir(), "my-home.db")
 	app, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Options{})
 	if err != nil {
@@ -107,7 +106,7 @@ func TestEventTaskIgnoresChangesDuringReconnectGap(t *testing.T) {
 	fake.SetState("binary_sensor.office_motion", "off", nil)
 	t.Setenv("HOME_ASSISTANT_URL", fake.URL)
 	t.Setenv("HOME_ASSISTANT_TOKEN", hatest.Token)
-	cfg := config.Default()
+	cfg := testConfig()
 	cfg.Tasks.DatabasePath = filepath.Join(t.TempDir(), "my-home.db")
 	app, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Options{})
 	if err != nil {

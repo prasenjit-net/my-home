@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, X } from 'lucide-react'
+import { BookOpen, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, Users, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
 import { useAuth } from '../auth/context'
@@ -9,11 +9,12 @@ import { metaApi } from '../services/api'
 import { tasksApi } from '../services/tasks'
 import { applyTheme, getInitialTheme, themeStorageKey, type ThemeMode } from '../theme'
 
-const navItems = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/agent', label: 'Agent', icon: MessageSquare },
-  { to: '/tasks', label: 'Tasks', icon: ListChecks },
-  { to: '/settings', label: 'Settings', icon: Settings },
+const allNavItems = [
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, adminOnly: false },
+  { to: '/agent', label: 'Agent', icon: MessageSquare, adminOnly: false },
+  { to: '/tasks', label: 'Tasks', icon: ListChecks, adminOnly: false },
+  { to: '/users', label: 'People', icon: Users, adminOnly: true },
+  { to: '/settings', label: 'Settings', icon: Settings, adminOnly: false },
 ]
 
 const appRepoUrl = 'https://github.com/prasenjit-net/my-home'
@@ -44,6 +45,8 @@ function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
 }
 
 export default function Layout() {
+  const { user } = useAuth()
+  const navItems = allNavItems.filter((item) => !item.adminOnly || user.role === 'admin')
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialTheme)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const { data: meta } = useQuery({

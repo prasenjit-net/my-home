@@ -31,7 +31,7 @@ go run . user add <username> --admin
 
 ## Accounts
 
-Everyone signs in with a username and password. There are two roles: a **user** can use dashboards, the Agent, and tasks, and an **admin** can also manage accounts. my-home has no page for creating the first admin, so the first visitor to a new server cannot make themselves admin. Create it on the server:
+Everyone signs in with a username and password. There are two roles: a **user** can use dashboards, the Agent, and tasks, and an **admin** can also manage accounts on the **People** page. my-home has no page for creating the first admin, so the first visitor to a new server cannot make themselves admin. Create it on the server:
 
 ```bash
 my-home user add alice --admin --name "Alice"   # asks for the password twice, without echo
@@ -41,6 +41,8 @@ docker exec -it my-home my-home user add alice --admin
 ```
 
 Accounts live in the same SQLite file as tasks (`tasks.database_path`), and the commands work while the server runs. A password needs at least 12 characters, and is stored as an argon2id hash. After five wrong passwords for one username, or twenty from one address, each further attempt waits twice as long as the last, up to 15 minutes.
+
+On **People**, an admin adds someone and passes on the temporary password my-home generates, which that person replaces when they first sign in. An admin can also change a name or role, set a new temporary password, sign someone out everywhere, and disable or delete an account. my-home always keeps at least one active admin, and admins cannot disable or delete themselves. Disabling or deleting someone also ends anything they have open, such as a dashboard's live stream, within 30 seconds. Each change is logged with the admin who made it.
 
 A sign-in lasts while the device is used at least once every 30 days, for up to 90 days, so a wall tablet stays signed in. Under **Settings**, you can change your password, which signs out your other devices, and sign out any device. Over HTTPS the session cookie is `__Host-my_home_session` and Secure. Over plain HTTP on the LAN, where a Secure cookie cannot be set, it is `my_home_session`. Every API route except `/api/auth/login`, `/api/auth/me`, and `/api/dashboards/manifest` needs a session.
 

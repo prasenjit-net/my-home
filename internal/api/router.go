@@ -53,6 +53,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	r.Get("/dashboards/manifest", dashboardManifest)
 	r.Group(func(r chi.Router) {
 		r.Use(authHandler.RequireUser)
+		r.Route("/users", authHandler.MountUsers)
 		mountProtected(r, cfg, logger, build, deps)
 	})
 	logger.Debug("api router initialized")
@@ -95,7 +96,7 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/users", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

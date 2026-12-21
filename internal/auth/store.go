@@ -293,3 +293,141 @@ func (s *Store) PruneSessions(ctx context.Context, now time.Time, idle time.Dura
 		timestamp(now), timestamp(now.Add(-idle)))
 	return err
 }
+
+// UserActivity is a user with when they last used my-home, and on how many
+// devices they are signed in.
+type UserActivity struct {
+	User
+	LastSeenAt *time.Time `json:"last_seen_at"`
+	Sessions   int        `json:"sessions"`
+}
+
+func (s *Store) ListUserActivity(ctx context.Context) ([]UserActivity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.must_change_password,
+		u.created_at, u.updated_at, MAX(s.last_seen_at), COUNT(s.id)
+		FROM users u LEFT JOIN sessions s ON s.user_id = u.id GROUP BY u.id ORDER BY u.username`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []UserActivity{}
+	for rows.Next() {
+		var seen sql.NullString
+		var activity UserActivity
+		user, err := scanUser(rows, &seen, &activity.Sessions)
+		if err != nil {
+			return nil, err
+		}
+		activity.User = user
+		if seen.Valid {
+			t := parseTime(seen.String)
+			activity.LastSeenAt = &t
+		}
+		list = append(list, activity)
+	}
+	return list, rows.Err()
+}
+
+// UserUpdate changes some of a user's settings. A nil field is unchanged.
+type UserUpdate struct {
+	DisplayName *string
+	Role        *Role
+	Disabled    *bool
+}
+
+// ErrLastAdmin refuses a change that would leave no active admin.
+var ErrLastAdmin = errors.New("my-home needs at least one active admin")
+
+// keepsAnAdmin fails with ErrLastAdmin when no active admin but userID
+// exists. The caller is about to demote, disable or delete userID.
+func keepsAnAdmin(ctx context.Context, tx *sql.Tx, userID string) error {
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0 AND id != ?`, userID).Scan(&others); err != nil {
+		return err
+	}
+	if others == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+func userInTx(ctx context.Context, tx *sql.Tx, id string) (User, error) {
+	return scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id))
+}
+
+// UpdateUser applies update, refusing to leave no active admin. Disabling a
+// user ends their sessions.
+func (s *Store) UpdateUser(ctx context.Context, id string, update UserUpdate, now time.Time) (User, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	user, err := userInTx(ctx, tx, id)
+	if err != nil {
+		return User{}, err
+	}
+	wasActiveAdmin := user.Role == RoleAdmin && !user.Disabled
+	if update.DisplayName != nil {
+		user.DisplayName = *update.DisplayName
+	}
+	if update.Role != nil {
+		user.Role = *update.Role
+	}
+	disabling := update.Disabled != nil && *update.Disabled && !user.Disabled
+	if update.Disabled != nil {
+		user.Disabled = *update.Disabled
+	}
+	if wasActiveAdmin && (user.Role != RoleAdmin || user.Disabled) {
+		if err := keepsAnAdmin(ctx, tx, id); err != nil {
+			return User{}, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
+		user.DisplayName, string(user.Role), user.Disabled, timestamp(now), id); err != nil {
+		return User{}, err
+	}
+	if disabling {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+			return User{}, err
+		}
+	}
+	user, err = userInTx(ctx, tx, id)
+	if err != nil {
+		return User{}, err
+	}
+	return user, tx.Commit()
+}
+
+// DeleteUser removes a user and their sessions, refusing to remove the last
+// active admin.
+func (s *Store) DeleteUser(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	user, err := userInTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if user.Role == RoleAdmin && !user.Disabled {
+		if err := keepsAnAdmin(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteUserSessions signs a user out everywhere.
+func (s *Store) DeleteUserSessions(ctx context.Context, userID string) (int, error) {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := result.RowsAffected()
+	return int(n), nil
+}

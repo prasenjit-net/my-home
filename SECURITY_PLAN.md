@@ -52,7 +52,7 @@ A new `internal/auth` package uses the same SQLite file as tasks, so one file st
   - is HttpOnly and SameSite=Lax. Lax rather than Strict, so links from notifications open signed in.
   - is named `__Host-my_home_session` and Secure over HTTPS: directly, or through a trusted proxy whose `X-Forwarded-Proto` (or `CF-Visitor`) says `https`. Over plain HTTP on the LAN, where browsers refuse to set a Secure cookie, it is `my_home_session`.
   - stays valid while used at least every 30 days, for at most 90 days, so wall tablets stay signed in.
-- Changing a password, disabling a user, or changing their role ends that user's other sessions.
+- Changing your password ends your other sessions. Disabling a user ends all of theirs (PR 3).
 - Failed logins back off per username and per client address. A Cloudflare WAF rate-limiting rule on `POST /api/auth/login` adds another limit.
 - The cross-origin check moves from individual routes to every non-GET request under `/api`, including login.
 
@@ -94,16 +94,25 @@ Until an admin exists, the login page says which command to run.
 
 ## PR 3: user management
 
-- Admin API:
-  - `GET` and `POST /api/users`
+- **Admin API**, behind `RequireAdmin`:
+  - `GET` and `POST /api/users`. The list includes each person's last use and how many devices they're signed in on.
   - `PATCH /api/users/{id}` (role, display name, disabled)
-  - `POST /api/users/{id}/password`, which sets a temporary password
+  - `POST /api/users/{id}/password`, which sets a temporary password and signs the person out everywhere
   - `DELETE /api/users/{id}`
   - `DELETE /api/users/{id}/sessions`
-- All of these sit behind `requireAdmin`.
-- No one can demote, disable, or delete the last active admin. Admins cannot delete themselves.
-- A **Users** page, listed in the navigation for admins only. It shows each user's role, status, and last activity, with create, edit, reset-password, disable, and delete actions. The server enforces the rules regardless of what the UI shows.
-- Each login and each change to a user is logged with the acting user and client address.
+- **Rules**, checked in one transaction:
+  - No one can demote, disable, or delete the last active admin.
+  - Admins cannot disable or delete themselves.
+  - Disabling someone ends their sessions. Changing a role doesn't need to, because every request reads the role afresh.
+- **Temporary passwords.** A new account starts with a temporary password, as does one an admin resets. Until the person replaces it, every API route except `/api/auth/*` answers 403 with `must_change_password`, and the UI shows only the page to choose a new one.
+- **Open requests end with their session.** A long-lived request, such as a dashboard's stream or a voice conversation, checks its session every 30 seconds. It stops once the session ends: signed out, ended from another device, the person disabled or deleted, or a temporary password set.
+- **The People page**, listed in the navigation for admins only. It shows each person's role, status, and last use. From it, an admin can:
+  - add someone, getting a generated temporary password to pass on
+  - change a name or role
+  - reset a password, sign someone out everywhere, disable or enable them, or delete them
+
+  The server enforces the rules whatever the UI shows.
+- **Audit log.** Each sign-in and each change to an account is logged with who did it.
 
 ## PR 4: tighten
 

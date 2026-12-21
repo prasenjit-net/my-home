@@ -65,6 +65,12 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	if got := serve(signIn(httptest.NewRequest(http.MethodGet, "/meta", nil))); got != http.StatusOK {
 		t.Errorf("GET /meta signed in = %d", got)
 	}
+	if got := serve(signIn(httptest.NewRequest(http.MethodGet, "/users/", nil))); got != http.StatusForbidden {
+		t.Errorf("GET /users as a user = %d, want 403", got)
+	}
+	if got := serve(httptest.NewRequest(http.MethodGet, "/users/", nil)); got != http.StatusUnauthorized {
+		t.Errorf("GET /users without a session = %d, want 401", got)
+	}
 	if got := serve(httptest.NewRequest(http.MethodGet, "/dashboards/manifest?slug=kitchen", nil)); got != http.StatusOK {
 		t.Errorf("the manifest needs no session, got %d", got)
 	}

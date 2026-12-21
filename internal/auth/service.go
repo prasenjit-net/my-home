@@ -246,7 +246,7 @@ func (s *Service) AddUser(ctx context.Context, username, displayName string, rol
 		return User{}, err
 	}
 	if !role.Valid() {
-		return User{}, fmt.Errorf("role must be %s or %s", RoleAdmin, RoleUser)
+		return User{}, errInvalidRole
 	}
 	if err := ValidatePassword(password); err != nil {
 		return User{}, err

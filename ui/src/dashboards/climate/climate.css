@@ -143,6 +143,12 @@
   text-shadow: 0 1px 14px rgb(0 0 20 / 0.35);
 }
 
+/* The layout is pinned to the page, so it leaves the switcher's room
+   itself. */
+.climate.scene-with-switcher .climate-layout {
+  top: var(--switcher-space);
+}
+
 .climate-area-header {
   grid-area: header;
   align-self: center;

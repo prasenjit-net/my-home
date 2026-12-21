@@ -56,6 +56,13 @@ export const dashboards: DashboardDefinition[] = [
     component: lazy(() => import('./lights/LightsDashboard')),
   },
   {
+    slug: 'security',
+    title: 'Security',
+    description: 'The alarms, the gate, the garage, every door and window, and the cameras, drawn on the property under a sky that follows the time of day and turns with the alarm. Read only. Add ?demo to try it with a pretend home.',
+    preview: () => import('./security/demo').then((module) => module.securityDemo()),
+    component: lazy(() => import('./security/SecurityDashboard')),
+  },
+  {
     slug: 'gallery',
     title: 'Tile gallery',
     description: 'Every tile, running against a pretend home, so you can try them without touching real devices.',

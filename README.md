@@ -150,6 +150,20 @@ make build
 
 The build embeds the React UI from `ui/dist` in the Go executable. Run `./build/my-home version` to print build metadata. Run `./build/my-home init --path <directory>` to create local configuration files.
 
+### Docker
+
+Each release publishes an image for `linux/amd64` and `linux/arm64` to Docker Hub as [`prasenjitnet/my-home`](https://hub.docker.com/r/prasenjitnet/my-home), tagged with the version (`1.4.2`), the minor version (`1.4`), and `latest`.
+
+```bash
+docker run -d --name my-home -p 8080:8080 \
+  -v "$PWD/config.yaml:/app/config.yaml:ro" \
+  -v "$PWD/.env:/app/.env:ro" \
+  -v my-home-data:/data \
+  prasenjitnet/my-home:latest
+```
+
+The image reads `config.yaml` and `.env` from `/app`. Both are optional: without them it runs on its defaults and `APP_*` variables, which you can also pass with `-e`. The task database is kept at `/data/my-home.db`, so mount a volume at `/data` to keep tasks when the container is replaced. The image runs as a non-root user (UID 65532). A bind-mounted data directory must be writable by that user.
+
 ## Configuration
 
 The service reads `config.yaml` from the working directory by default. Use `--config` to select a different file. Environment variables with the `APP_` prefix override YAML values. The service also reads `.env` and `.env.local` to fill in unset variables.

@@ -63,6 +63,12 @@ tasks:
   late_grace: {{dur .Tasks.LateGrace}}
   shutdown_drain: {{dur .Tasks.ShutdownDrain}}
 
+dashboard:
+  # Services dashboards may call, and entities they may act on: exact names,
+  # or a prefix ending in * ("light.*" matches a domain, "*" everything).
+  allowed_actions: {{list .Dashboard.AllowedActions}}
+  allowed_entities: {{list .Dashboard.AllowedEntities}}
+
 agent:
   # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY in .env.
   provider: {{q .Agent.Provider}}

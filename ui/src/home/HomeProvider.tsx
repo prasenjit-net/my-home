@@ -1,0 +1,59 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { openHomeStream } from './connection'
+import { HomeStoreContext } from './context'
+import { HomeStore } from './store'
+
+/** Tiles mount over a few frames, more so with lazy-loaded dashboards. Wait
+ * this long after the last new entity before (re)opening the stream. */
+const SETTLE_MS = 50
+
+interface HomeProviderProps {
+  /** 'tracked' (the default) follows the entities the page's tiles use;
+   * 'all' follows every entity. */
+  follow?: 'tracked' | 'all'
+  /** Reload the page when the server is redeployed, so wall tablets pick up
+   * dashboard changes without anyone touching them. */
+  reloadOnNewBuild?: boolean
+  children: ReactNode
+}
+
+export default function HomeProvider({ follow = 'tracked', reloadOnNewBuild = true, children }: HomeProviderProps) {
+  const [store] = useState(() => new HomeStore())
+
+  useEffect(() => {
+    const onNewBuild = reloadOnNewBuild ? () => window.location.reload() : undefined
+    if (follow === 'all') {
+      return openHomeStream(store, { follow: 'all', onNewBuild })
+    }
+
+    let following = new Set<string>()
+    let close: (() => void) | undefined
+    let settle: ReturnType<typeof setTimeout> | undefined
+    // Reopen only when a tile needs an entity the stream does not follow.
+    // Extra entities after a tile unmounts cost little.
+    const update = () => {
+      const tracked = store.trackedIds()
+      if (tracked.length === 0 || tracked.every((id) => following.has(id))) {
+        return
+      }
+      following = new Set([...following, ...tracked])
+      close?.()
+      close = openHomeStream(store, { follow: [...following].sort(), onNewBuild })
+    }
+    const schedule = () => {
+      clearTimeout(settle)
+      settle = setTimeout(update, SETTLE_MS)
+    }
+    const unsubscribe = store.subscribeTracked(schedule)
+    schedule()
+    return () => {
+      unsubscribe()
+      clearTimeout(settle)
+      close?.()
+    }
+  }, [store, follow, reloadOnNewBuild])
+
+  useEffect(() => () => store.dispose(), [store])
+
+  return <HomeStoreContext.Provider value={store}>{children}</HomeStoreContext.Provider>
+}

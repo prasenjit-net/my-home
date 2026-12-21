@@ -21,6 +21,9 @@ import (
 type Dependencies struct {
 	Home  *homeassistant.Client
 	Tasks *tasks.Service
+	// Stopping is closed when the server begins shutting down, which ends
+	// long-lived streams so the shutdown does not wait for them.
+	Stopping <-chan struct{}
 }
 
 func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps Dependencies) http.Handler {
@@ -30,6 +33,15 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	r := chi.NewRouter()
 	homeAssistant := homeassistant.NewHandler(deps.Home, logger)
 	r.Get("/home-assistant/status", homeAssistant.Status)
+	stream := homeassistant.NewStreamHandler(deps.Home, logger, homeassistant.StreamOptions{
+		Build: build.Version + " " + build.Commit + " " + build.BuildDate, Done: deps.Stopping,
+	})
+	r.Get("/home/stream", stream.ServeHTTP)
+	control := homeassistant.NewControlHandler(deps.Home, homeassistant.Allowlist{
+		Actions: cfg.Dashboard.AllowedActions, Entities: cfg.Dashboard.AllowedEntities,
+	}, logger)
+	// Refuse calls from other sites' pages: a device switch is worth forging.
+	r.With(http.NewCrossOriginProtection().Handler).Post("/home/services/{domain}/{service}", control.CallService)
 	agentHandler := agent.New(agent.Options{
 		Provider: cfg.Agent.Provider, Model: cfg.Agent.Model, MCPServers: os.Getenv("AGENT_MCP_SERVERS"),
 		AppName: cfg.App.Name, Version: build.Version, Tasks: deps.Tasks, Logger: logger,
@@ -50,7 +62,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

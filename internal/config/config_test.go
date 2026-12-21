@@ -47,6 +47,8 @@ func TestRenderReadsBack(t *testing.T) {
 	cfg.Server.ReadTimeout = 90 * time.Second
 	cfg.Tasks.LateGrace = 2 * time.Hour
 	cfg.Tasks.AllowedEntities = []string{"light.*", "switch.a,b", "*"}
+	cfg.Dashboard.AllowedActions = []string{"light.*", "scene.turn_on"}
+	cfg.Dashboard.AllowedEntities = []string{"light.kitchen_*", "scene.*"}
 	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
 	rendered, err := Render(cfg)
 	if err != nil {

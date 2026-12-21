@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, ListChecks, Menu, MessageSquare, Moon, Monitor, Settings, Sun, X } from 'lucide-react'
+import { BookOpen, LayoutDashboard, LayoutGrid, ListChecks, Menu, MessageSquare, Moon, Monitor, Settings, Sun, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
 import { metaApi } from '../services/api'
@@ -13,6 +13,7 @@ const themeStorageKey = 'my-home-theme'
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/dashboards', label: 'Home dashboards', icon: LayoutGrid },
   { to: '/agent', label: 'Agent', icon: MessageSquare },
   { to: '/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/settings', label: 'Settings', icon: Settings },

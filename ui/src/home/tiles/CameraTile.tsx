@@ -117,17 +117,20 @@ function Enlarged({ id, picture, label, onClose }: { id: string; picture: string
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-[70] flex flex-col bg-black/95 p-4 sm:p-8" onClick={onClose}>
-      <div className="flex items-center justify-between gap-4 pb-4 text-white">
+    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-[70] flex flex-col bg-black/95 p-4 sm:p-8">
+      {/* A tap anywhere closes it: the picture and text let taps through to
+          this backdrop. Escape closes it from the keyboard. */}
+      <button type="button" tabIndex={-1} aria-hidden className="absolute inset-0 cursor-default" onClick={onClose} />
+      <div className="pointer-events-none relative flex items-center justify-between gap-4 pb-4 text-white">
         <div>
           <p className="text-lg font-semibold">{label}</p>
           <p className="text-sm text-slate-400">{failed ? 'No picture' : shown ? `Updated ${clock(shown.at)}` : 'Loading…'}</p>
         </div>
-        <button type="button" onClick={onClose} className="tile-button" aria-label="Close">
+        <button type="button" onClick={onClose} className="tile-button pointer-events-auto" aria-label="Close">
           <X className="h-5 w-5" />
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="pointer-events-none relative flex min-h-0 flex-1 items-center justify-center">
         {shown && <img src={shown.src} alt={label} className="max-h-full max-w-full rounded-2xl object-contain" />}
       </div>
     </div>,

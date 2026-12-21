@@ -49,6 +49,13 @@ export const dashboards: DashboardDefinition[] = [
     component: lazy(() => import('./climate/ClimateDashboard')),
   },
   {
+    slug: 'lights',
+    title: 'Lights',
+    description: 'Every room’s lights, drawn lit in their own colours across one house, with scenes and shortcuts ordered by the time of day. Add ?demo to try it with a pretend home.',
+    preview: () => import('./lights/demo').then((module) => module.lightsDemo()),
+    component: lazy(() => import('./lights/LightsDashboard')),
+  },
+  {
     slug: 'gallery',
     title: 'Tile gallery',
     description: 'Every tile, running against a pretend home, so you can try them without touching real devices.',

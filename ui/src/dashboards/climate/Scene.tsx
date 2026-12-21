@@ -1,6 +1,7 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import Precipitation from './Precipitation'
-import { clamp, mix, moonPhase, rgb, skyColours, smoothstep, type Conditions, type RGB, type SkyColours, type SunPosition } from './sky'
+import { memo, useMemo, type ReactNode } from 'react'
+import { SkyBackdrop, SkyWeather } from '../scene/SkyLayers'
+import { pine, pineSnow } from '../scene/trees'
+import { mix, rgb, seeded, skyColours, smoothstep, type Conditions, type RGB, type SkyColours, type SunPosition } from '../scene/sky'
 import type { Activity, HouseWindows, ZoneState } from './zones'
 
 export interface SceneProps {
@@ -18,12 +19,6 @@ export interface SceneProps {
   reducedMotion: boolean
 }
 
-/** A seeded random number generator, so stars and trees stay put. */
-function seeded(seed: number) {
-  let value = seed
-  return () => (value = (value * 16807) % 2147483647) / 2147483647
-}
-
 /**
  * The page's background: a sky from the sun's height and the weather, and
  * a house whose windows show what each zone's heating or cooling is doing.
@@ -37,20 +32,9 @@ function Scene({ sun, conditions, wind, snowCover, now, zones, centred, reducedM
   const cool = Math.max(0, ...cooling.map((zone) => zone.intensity))
   const byWindows = (windows: HouseWindows) => zones.find((zone) => zone.zone.windows === windows)
 
-  const style = {
-    '--sky-top': rgb(sky.top),
-    '--sky-middle': rgb(sky.middle),
-    '--sky-horizon': rgb(sky.horizon),
-  } as CSSProperties
-
   return (
-    <div className="climate-scene" style={style} aria-hidden>
-      <div className="climate-sky" />
-      <Stars visible={night * (1 - conditions.cloud * 0.9)} twinkle={!reducedMotion} />
-      <Sun sun={sun} sky={sky} overcast={conditions.overcast} />
-      <Moon now={now} visible={(1 - smoothstep(-6, 0, sun.elevation)) * clamp(1 - conditions.cloud * 1.1)} />
-      <Clouds cover={conditions.cloud} overcast={conditions.overcast} sky={sky} elevation={sun.elevation} wind={wind} still={reducedMotion} />
-      {conditions.lightning && !reducedMotion && <Lightning />}
+    <div className="climate-scene" aria-hidden>
+      <SkyBackdrop sun={sun} conditions={conditions} wind={wind} now={now} reducedMotion={reducedMotion} />
       <div className="climate-land">
         <Land
           sky={sky}
@@ -64,8 +48,7 @@ function Scene({ sun, conditions, wind, snowCover, now, zones, centred, reducedM
           still={reducedMotion}
         />
       </div>
-      {conditions.fog > 0 && <Fog density={conditions.fog} light={sky.light} still={reducedMotion} />}
-      <Precipitation rain={conditions.rain} snow={conditions.snow} hail={conditions.hail} wind={wind} still={reducedMotion} />
+      <SkyWeather sun={sun} conditions={conditions} wind={wind} reducedMotion={reducedMotion} />
       <div className="climate-haze" style={{ opacity: heat * 0.85 }} />
       <div className="climate-frost" style={{ opacity: cool * 0.9 }} />
       <Waves />
@@ -75,180 +58,6 @@ function Scene({ sun, conditions, wind, snowCover, now, zones, centred, reducedM
 }
 
 export default memo(Scene)
-
-function Stars({ visible, twinkle }: { visible: number; twinkle: boolean }) {
-  const stars = useMemo(() => {
-    const random = seeded(7)
-    return Array.from({ length: 110 }, (_, index) => ({
-      x: random() * 100,
-      y: random() * 58,
-      r: 0.5 + random() * random() * 1.6,
-      twinkle: index % 6 === 0,
-      delay: random() * 6,
-    }))
-  }, [])
-  if (visible <= 0.02) return null
-  return (
-    <svg className="climate-stars" style={{ opacity: visible }} width="100%" height="100%" preserveAspectRatio="none">
-      {stars.map((star, index) => (
-        <circle
-          key={index}
-          cx={`${star.x}%`}
-          cy={`${star.y}%`}
-          r={star.r}
-          fill="white"
-          className={twinkle && star.twinkle ? 'climate-twinkle' : undefined}
-          style={twinkle && star.twinkle ? { animationDelay: `${star.delay}s` } : undefined}
-        />
-      ))}
-    </svg>
-  )
-}
-
-/** Where on screen the sun is, as fractions of the width and height. */
-function sunPlace(sun: SunPosition) {
-  return {
-    x: 0.1 + 0.8 * clamp((sun.azimuth - 110) / 140),
-    y: 0.64 - clamp(sun.elevation / 55) * 0.52,
-  }
-}
-
-function Sun({ sun, sky, overcast }: { sun: SunPosition; sky: SkyColours; overcast: number }) {
-  if (sun.elevation < -6) return null
-  const { x, y } = sunPlace(sun)
-  const low = 1 - smoothstep(0, 18, sun.elevation)
-  const clear = 1 - overcast * 0.9
-  const glow = mix([255, 236, 200], sky.horizon, low * 0.6)
-  return (
-    <>
-      <div
-        className="climate-sun-glow"
-        style={{
-          left: `${x * 100}%`,
-          top: `${y * 100}%`,
-          opacity: clear * (0.45 + low * 0.5) * smoothstep(-6, 0, sun.elevation),
-          background: `radial-gradient(circle, ${rgb(glow, 0.85)}, ${rgb(glow, 0.25)} 30%, transparent 68%)`,
-        }}
-      />
-      {sun.elevation > -1 && (
-        <div
-          className="climate-sun"
-          style={{
-            left: `${x * 100}%`,
-            top: `${y * 100}%`,
-            opacity: clear,
-            background: rgb(mix([255, 250, 236], [255, 196, 120], low)),
-            boxShadow: `0 0 60px 20px ${rgb(glow, 0.55)}`,
-          }}
-        />
-      )}
-    </>
-  )
-}
-
-/** The lit part of the moon, for a phase from 0 (new) to 1. Waxing moons
- * are lit on the right, as seen from the northern hemisphere. */
-function moonPath(phase: number, r: number) {
-  const waxing = phase < 0.5
-  const c = Math.cos(2 * Math.PI * phase)
-  const rx = Math.max(0.01, Math.abs(c) * r)
-  const limb = waxing ? 1 : 0
-  const terminator = c > 0 === waxing ? 0 : 1
-  return `M ${r} 0 A ${r} ${r} 0 0 ${limb} ${r} ${2 * r} A ${rx} ${r} 0 0 ${terminator} ${r} 0 Z`
-}
-
-function Moon({ now, visible }: { now: Date; visible: number }) {
-  // The phase changes slowly: once a day is plenty.
-  const day = now.toDateString()
-  const phase = useMemo(() => moonPhase(new Date(day)), [day])
-  if (visible <= 0.02) return null
-  const r = 30
-  return (
-    <svg className="climate-moon" style={{ opacity: visible }} viewBox={`0 0 ${2 * r} ${2 * r}`} width="60" height="60">
-      <circle cx={r} cy={r} r={r - 0.5} fill="rgb(150 160 210 / 0.12)" />
-      <path d={moonPath(phase, r)} fill="rgb(255 238 196)" />
-    </svg>
-  )
-}
-
-function Clouds({
-  cover,
-  overcast,
-  sky,
-  elevation,
-  wind,
-  still,
-}: {
-  cover: number
-  overcast: number
-  sky: SkyColours
-  elevation: number
-  wind: number
-  still: boolean
-}) {
-  const clouds = useMemo(() => {
-    const random = seeded(31)
-    return Array.from({ length: 9 }, () => ({
-      top: 3 + random() * 36,
-      size: 0.7 + random() * 0.8,
-      offset: random(),
-      speed: 0.7 + random() * 0.6,
-      shape: Math.floor(random() * 3),
-    }))
-  }, [])
-  const count = Math.round(cover * clouds.length)
-  if (count === 0) return null
-  const sunset = 1 - smoothstep(4, 14, Math.abs(elevation))
-  let colour: RGB = mix([52, 60, 104], [252, 252, 255], sky.light)
-  colour = mix(colour, sky.horizon, sunset * 0.45)
-  colour = mix(colour, mix([30, 34, 46], [150, 156, 170], sky.light), overcast * 0.55)
-  const duration = 260 / (1 + wind / 20)
-  return (
-    <div className="climate-clouds" style={{ '--cloud': rgb(colour) } as CSSProperties}>
-      {clouds.slice(0, count).map((cloud, index) => (
-        <div
-          key={index}
-          className={`climate-cloud climate-cloud-${cloud.shape}`}
-          style={{
-            top: `${cloud.top}%`,
-            width: `${34 * cloud.size}vw`,
-            opacity: 0.55 + overcast * 0.35,
-            animationDuration: `${duration * cloud.speed}s`,
-            animationDelay: `${-cloud.offset * duration * cloud.speed}s`,
-            animationPlayState: still ? 'paused' : 'running',
-          }}
-        />
-      ))}
-    </div>
-  )
-}
-
-function Lightning() {
-  const [flash, setFlash] = useState(false)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    const strike = () => {
-      setFlash(true)
-      timer = setTimeout(() => {
-        setFlash(false)
-        timer = setTimeout(strike, 6000 + Math.random() * 9000)
-      }, 260)
-    }
-    timer = setTimeout(strike, 3000 + Math.random() * 5000)
-    return () => clearTimeout(timer)
-  }, [])
-  return <div className="climate-lightning" data-flash={flash} />
-}
-
-function Fog({ density, light, still }: { density: number; light: number; still: boolean }) {
-  const colour = rgb(mix([120, 130, 160], [235, 238, 244], light), 0.55)
-  return (
-    <div className="climate-fog" data-still={still} style={{ opacity: density, '--fog': colour } as CSSProperties}>
-      <div />
-      <div />
-    </div>
-  )
-}
 
 /** The glassy swells along the bottom, under the controls. */
 function Waves() {
@@ -268,31 +77,6 @@ function Waves() {
 
 // The land and the house, drawn on a 1600 × 900 canvas anchored at the
 // bottom right, so the house stays in view as the screen narrows.
-
-/** One pine of three tiers, standing on (x, y). */
-function pine(x: number, y: number, h: number, w: number) {
-  let d = `M ${x - w * 0.04} ${y} h ${w * 0.08} v ${-h * 0.12} h ${-w * 0.08} Z `
-  for (let tier = 0; tier < 3; tier++) {
-    const apex = y - h + tier * h * 0.25
-    const base = y - h * 0.47 + tier * h * 0.21
-    const half = w * (0.24 + 0.16 * tier)
-    d += `M ${x} ${apex} L ${x + half} ${base} L ${x - half} ${base} Z `
-  }
-  return d
-}
-
-/** Snow on each tier's shoulders. */
-function pineSnow(x: number, y: number, h: number, w: number) {
-  let d = ''
-  for (let tier = 0; tier < 3; tier++) {
-    const apex = y - h + tier * h * 0.25
-    const base = y - h * 0.47 + tier * h * 0.21
-    const half = w * (0.24 + 0.16 * tier)
-    const t = 0.38
-    d += `M ${x} ${apex} L ${x + half * t} ${apex + (base - apex) * t} Q ${x} ${apex + (base - apex) * t * 0.8} ${x - half * t} ${apex + (base - apex) * t} Z `
-  }
-  return d
-}
 
 interface Tree {
   x: number

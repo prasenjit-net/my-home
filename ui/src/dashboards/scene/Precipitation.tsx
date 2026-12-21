@@ -134,5 +134,5 @@ export default function Precipitation({ rain, snow, hail, wind, still }: Precipi
   }, [rain, snow, hail, wind, still])
 
   if (rain + snow + hail === 0) return null
-  return <canvas ref={canvas} className="climate-precipitation" />
+  return <canvas ref={canvas} className="scene-precipitation" />
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,10 @@ type Allowlist struct {
 	// say. A script can do anything, so they are named one by one rather
 	// than reached through a pattern for every entity.
 	Scripts []string
+	// BlockedDeviceClasses are device classes, such as garage and gate,
+	// that a dashboard may never act on, even when Entities matches. They
+	// guard entities whose names say nothing of what they open.
+	BlockedDeviceClasses []string
 }
 
 // scriptServices start and stop the scripts named in entity_id.
@@ -83,6 +88,29 @@ func NewControlHandler(client *Client, allow Allowlist, logger *slog.Logger) *Co
 	return &ControlHandler{client: client, allow: allow, logger: logger}
 }
 
+// checkDeviceClasses refuses entities whose device class is blocked. Until the
+// state cache is synced, a class cannot be checked, so every call waits.
+// After it, an entity the cache lacks does not exist in Home Assistant.
+func (h *ControlHandler) checkDeviceClasses(entities []string) (int, string) {
+	if len(h.allow.BlockedDeviceClasses) == 0 {
+		return 0, ""
+	}
+	if !h.client.Synced() {
+		return http.StatusServiceUnavailable, "Home Assistant is still syncing. Try again in a moment."
+	}
+	for _, entity := range entities {
+		state, ok := h.client.State(entity)
+		if !ok {
+			continue
+		}
+		class, _ := state.Attributes["device_class"].(string)
+		if class != "" && slices.Contains(h.allow.BlockedDeviceClasses, class) {
+			return http.StatusForbidden, fmt.Sprintf("dashboards may not act on %s: its device class, %s, is in dashboard.blocked_device_classes", entity, class)
+		}
+	}
+	return 0, ""
+}
+
 // CallService handles POST .../services/{domain}/{service}. The body is the
 // service data as a JSON object and must name its targets in entity_id.
 func (h *ControlHandler) CallService(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +152,11 @@ func (h *ControlHandler) CallService(w http.ResponseWriter, r *http.Request) {
 	}
 	if !h.client.Configured() {
 		writeError(w, http.StatusServiceUnavailable, h.client.Status().Error)
+		return
+	}
+	if status, message := h.checkDeviceClasses(entities); status != 0 {
+		h.logger.Warn("dashboard service call refused", "service", action, "entities", entities, "reason", message)
+		writeError(w, status, message)
 		return
 	}
 

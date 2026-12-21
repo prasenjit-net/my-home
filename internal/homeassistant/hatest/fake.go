@@ -37,6 +37,7 @@ type Server struct {
 	serviceDelay    time.Duration
 	holdStates      bool
 	temperatureUnit string
+	tokenAdmin      bool
 	states          map[string]state
 	clock           time.Time
 	calls           []Call
@@ -256,6 +257,12 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": success})
 			s.mu.Unlock()
+		case "auth/current_user":
+			s.mu.Lock()
+			admin := s.tokenAdmin
+			s.mu.Unlock()
+			_ = wsjson.Write(ctx, conn, map[string]any{"id": message.ID, "type": "result", "success": true,
+				"result": map[string]any{"id": "user-1", "name": "my-home", "is_owner": false, "is_admin": admin}})
 		case "get_config":
 			s.mu.Lock()
 			unit := s.temperatureUnit
@@ -495,6 +502,14 @@ func (s *Server) historyPeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode([][]map[string]string{series})
+}
+
+// SetTokenAdmin sets whether auth/current_user reports the token's user as an
+// administrator. The default is a non-admin user.
+func (s *Server) SetTokenAdmin(admin bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokenAdmin = admin
 }
 
 // SetTemperatureUnit sets the unit reported by get_config. The default is °C.

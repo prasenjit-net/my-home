@@ -52,6 +52,7 @@ func TestRenderReadsBack(t *testing.T) {
 	cfg.Dashboard.AllowedEntities = []string{"light.kitchen_*", "scene.*"}
 	cfg.Dashboard.AllowedPictures = []string{"camera.front_*"}
 	cfg.Dashboard.AllowedScripts = []string{"script.wind_down"}
+	cfg.Dashboard.BlockedDeviceClasses = []string{"garage"}
 	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
 	cfg.Server.AllowedHosts = []string{"myhome.lan", "home.example.com"}
 	cfg.Server.ClientIPHeader = "CF-Connecting-IP"

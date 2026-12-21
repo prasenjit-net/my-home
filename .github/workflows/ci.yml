@@ -58,6 +58,15 @@ jobs:
       - name: Test backend
         run: make test
 
+      # Known vulnerabilities in code the server calls, from the Go
+      # vulnerability database. It needs ui/dist, so it runs after Build UI.
+      - name: Check Go dependencies for vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      # Only what ships in the page: dev tools never reach a browser.
+      - name: Check UI dependencies for vulnerabilities
+        run: npm audit --prefix ui --omit=dev --audit-level=high
+
       # UI is already built; only compile the Go binary here.
       - name: Build Go binary
         run: make build-go

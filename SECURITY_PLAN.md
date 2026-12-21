@@ -24,7 +24,7 @@ It lands in four pull requests. **Do not route a public hostname to my-home unti
 - **No shared caching.** API responses default to `Cache-Control: no-store`. Handlers that may be cached mark themselves `private`.
 - **Deployment.** `docker-compose.yml` runs my-home and `cloudflared` on a private network, read-only, with no capabilities and no published port. The tunnel token is kept in `cloudflared.env`, out of my-home's environment.
 
-## PR 2: login (server and UI together)
+## PR 2: login (server and UI together) ([#22](https://github.com/prasenjit-net/my-home/pull/22))
 
 The server half alone would lock the UI out, so both halves ship together.
 
@@ -92,7 +92,7 @@ Until an admin exists, the login page says which command to run.
 - Someone signed in with a temporary password (`must_change_password`) sees only a page to choose a new one. PR 3 sets temporary passwords. The page is already in place.
 - The signed-in user's name and a sign-out button sit at the foot of the navigation.
 
-## PR 3: user management
+## PR 3: user management ([#23](https://github.com/prasenjit-net/my-home/pull/23))
 
 - **Admin API**, behind `RequireAdmin`:
   - `GET` and `POST /api/users`. The list includes each person's last use and how many devices they're signed in on.
@@ -116,9 +116,10 @@ Until an admin exists, the login page says which command to run.
 
 ## PR 4: tighten
 
-- Use a dedicated, non-admin Home Assistant user for `HOME_ASSISTANT_TOKEN`.
-- Narrow `dashboard.allowed_entities` from `*`. `cover.*` includes garage doors.
-- Add `govulncheck` and `npm audit` (or Trivy on the image) to CI. Have GoReleaser produce an SBOM and cosign-signed images; this needs `id-token: write`.
+- **Home Assistant token.** After connecting, my-home asks Home Assistant whose token it holds (`auth/current_user`). If that user is an administrator or the owner, the server logs a warning, `/api/home-assistant/status` reports `token_is_admin`, and admins see a warning on the Tasks pages. README says how to make a non-admin user for the token. my-home can't create that user for you.
+- **Garage doors.** A pattern like `cover.*` also matches garage doors, whatever the entity is named. Narrowing `dashboard.allowed_entities` depends on each home's entity names, so instead the new `dashboard.blocked_device_classes` (default `[garage, gate, door]`) refuses a dashboard call on any entity with one of those device classes, whatever the patterns allow. Until the state cache is synced, the class can't be checked, so dashboard calls get 503. The setting applies to dashboards only; tasks keep their own allowlist.
+- **CI.** `govulncheck` (pinned) and `npm audit --omit=dev --audit-level=high` run on every push and pull request. Dependabot opens weekly grouped updates for Go modules, npm, the pinned actions, the base image, and `cloudflared`.
+- **Releases.** GoReleaser writes an SPDX SBOM for each archive with syft, and signs `checksums.txt` and the images with keyless cosign through GitHub's OIDC token (`id-token: write`). Images keep their SBOM attestations from `dockers_v2`. README says how to verify.
 
 ## Decisions
 

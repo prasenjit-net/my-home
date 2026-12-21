@@ -55,6 +55,25 @@ dockers_v2:
 checksum:
   name_template: checksums.txt
 
+# A software bill of materials for each archive, made with syft. Images get
+# their own as attestations from dockers_v2.
+sboms:
+  - artifacts: archive
+
+# Keyless signatures, tied to this repository's release workflow through
+# GitHub's OIDC token. checksums.txt lists every archive and SBOM, so signing
+# it covers them all. README says how to verify.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    output: true
+
+docker_signs:
+  - args: ["sign", "${artifact}@${digest}", "--yes"]
+    output: true
+
 changelog:
   sort: asc
   filters:

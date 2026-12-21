@@ -1,11 +1,12 @@
 import { Music, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { useCallService, useEntity } from '../hooks'
+import { pictureUrl } from '../media'
 import { accents } from './color'
 import { isUnavailable, nameOf, numberAttr, stringAttr, supports, unavailableText } from './entity'
 import Slider from './Slider'
 import type { TileLayoutProps } from './Tile'
 import clsx from 'clsx'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 
 // MediaPlayerEntityFeature in Home Assistant.
 const PAUSE = 1
@@ -34,10 +35,7 @@ export default function MediaTile({ entity: id, name, span = 2, className }: Med
   const app = stringAttr(entity, 'app_name') ?? stringAttr(entity, 'source')
   const volume = numberAttr(entity, 'volume_level')
   const muted = entity?.attributes.is_volume_muted === true
-  // Home Assistant's own picture URLs need its token; they show once the
-  // server proxies them. Full URLs show now.
-  const picture = stringAttr(entity, 'entity_picture')
-  const artwork = picture && /^https?:\/\//.test(picture) ? picture : undefined
+  const artwork = pictureUrl(id, stringAttr(entity, 'entity_picture'))
   const label = nameOf(entity, id, name)
   const active = !unavailable && (playing || state === 'paused')
 
@@ -56,7 +54,7 @@ export default function MediaTile({ entity: id, name, span = 2, className }: Med
           className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-fuchsia-500/40 via-violet-500/30 to-sky-500/30 shadow-lg"
           aria-hidden
         >
-          {artwork ? <img src={artwork} alt="" className="h-full w-full object-cover" /> : <Music className="h-9 w-9 text-white/80" />}
+          {artwork ? <Artwork key={artwork} src={artwork} /> : <Music className="h-9 w-9 text-white/80" />}
         </div>
         <div className="min-w-0 flex-1 self-center">
           <p className="text-xs font-medium uppercase tracking-wider text-slate-400">{label}{app ? ` · ${app}` : ''}</p>
@@ -112,5 +110,15 @@ export default function MediaTile({ entity: id, name, span = 2, className }: Med
         </div>
       )}
     </div>
+  )
+}
+
+/** Album art, or the music note if it will not load. */
+function Artwork({ src }: { src: string }) {
+  const [broken, setBroken] = useState(false)
+  return broken ? (
+    <Music className="h-9 w-9 text-white/80" />
+  ) : (
+    <img src={src} alt="" onError={() => setBroken(true)} className="h-full w-full object-cover" />
   )
 }

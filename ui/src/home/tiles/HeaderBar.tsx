@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Moon, Sun, Wind, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { useEntities, useEntity } from '../hooks'
-import { formatNumber, nameOf, numberAttr } from './entity'
+import { pictureUrl } from '../media'
+import { formatNumber, nameOf, numberAttr, stringAttr } from './entity'
 
 const weather: Record<string, [string, LucideIcon]> = {
   'clear-night': ['Clear', Moon],
@@ -100,6 +101,7 @@ function People({ ids }: { ids: string[] }) {
         const name = nameOf(person, ids[index])
         const home = person?.state === 'home'
         const where = !person ? 'unknown' : home ? 'home' : person.state === 'not_home' ? 'away' : person.state
+        const photo = pictureUrl(ids[index], stringAttr(person, 'entity_picture'))
         return (
           <li
             key={ids[index]}
@@ -109,12 +111,16 @@ function People({ ids }: { ids: string[] }) {
               home ? 'bg-emerald-400/90 text-emerald-950' : 'bg-white/10 text-slate-400',
             )}
           >
-            {name
-              .split(/\s+/)
-              .map((part) => part[0])
-              .join('')
-              .slice(0, 2)
-              .toUpperCase()}
+            {photo ? (
+              <img src={photo} alt="" className={clsx('h-full w-full rounded-full object-cover', !home && 'opacity-40 grayscale')} />
+            ) : (
+              name
+                .split(/\s+/)
+                .map((part) => part[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase()
+            )}
             <span className="sr-only">: {where}</span>
           </li>
         )

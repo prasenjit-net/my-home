@@ -56,6 +56,8 @@ export class HomeStore {
 
   /** Replaces the server for demo pages: called instead of POSTing. */
   serviceHandler?: (domain: string, service: string, data: ServiceData) => Promise<void>
+  /** Replaces the server's history for demo pages. */
+  demoHistory?: (entityId: string, hours: number) => [number, number][]
 
   // Entities
 

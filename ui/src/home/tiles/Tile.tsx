@@ -27,6 +27,8 @@ interface TileProps extends TileLayoutProps {
   pending?: boolean
   iconClassName?: string
   iconStyle?: CSSProperties
+  /** Drawn behind the bottom of the tile, such as a trend line. */
+  backdrop?: ReactNode
   /** Controls under the name, such as a slider. */
   children?: ReactNode
 }
@@ -53,6 +55,7 @@ export default function Tile({
   iconStyle,
   span = 1,
   className,
+  backdrop,
   children,
 }: TileProps) {
   const head = (
@@ -64,8 +67,8 @@ export default function Tile({
         {corner && <div className="text-right font-display text-2xl font-light leading-none tabular-nums text-slate-100">{corner}</div>}
       </div>
       <div className="mt-auto min-w-0 pt-3">
-        <p className="truncate text-[0.95rem] font-semibold leading-tight text-slate-50">{name}</p>
-        <p className={clsx('mt-0.5 truncate text-sm text-slate-400', pending && 'animate-pulse')}>{status}</p>
+        <p className={clsx('truncate text-[0.95rem] font-semibold leading-tight text-slate-50', backdrop && 'tile-legible')}>{name}</p>
+        <p className={clsx('mt-0.5 truncate text-sm text-slate-400', pending && 'animate-pulse', backdrop && 'tile-legible')}>{status}</p>
       </div>
     </>
   )
@@ -76,20 +79,25 @@ export default function Tile({
       data-unavailable={unavailable}
       style={accent ? ({ '--accent': accent } as CSSProperties) : undefined}
     >
+      {backdrop && !unavailable && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 overflow-hidden rounded-b-[1.5rem] opacity-80" aria-hidden>
+          {backdrop}
+        </div>
+      )}
       {onPress ? (
         <button
           type="button"
           onClick={onPress}
           disabled={unavailable}
           aria-pressed={pressed}
-          className="tile-press -m-1 flex flex-1 flex-col rounded-[1.25rem] p-1 text-left"
+          className="tile-press relative -m-1 flex flex-1 flex-col rounded-[1.25rem] p-1 text-left"
         >
           {head}
         </button>
       ) : (
-        <div className="flex flex-1 flex-col">{head}</div>
+        <div className="relative flex flex-1 flex-col">{head}</div>
       )}
-      {children && !unavailable && <div className="flex flex-col gap-2">{children}</div>}
+      {children && !unavailable && <div className="relative flex flex-col gap-2">{children}</div>}
     </div>
   )
 }

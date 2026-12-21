@@ -2,6 +2,7 @@ import { Fan, type LucideIcon } from 'lucide-react'
 import { useCallService, useEntity } from '../hooks'
 import { accents } from './color'
 import { isUnavailable, nameOf, numberAttr, unavailableText } from './entity'
+import Slider from './Slider'
 import Tile, { type TileLayoutProps } from './Tile'
 
 const SET_SPEED = 1
@@ -21,9 +22,10 @@ export default function FanTile({ entity: id, name, icon = Fan, ...layout }: Fan
   const on = entity?.state === 'on'
   const percentage = numberAttr(entity, 'percentage') ?? (on ? 100 : 0)
   const step = numberAttr(entity, 'percentage_step') ?? 25
-  const speeds = (numberAttr(entity, 'supported_features') ?? SET_SPEED) & SET_SPEED
-    ? Array.from({ length: Math.min(6, Math.round(100 / step)) }, (_, index) => Math.round((index + 1) * step))
-    : []
+  const settable = ((numberAttr(entity, 'supported_features') ?? SET_SPEED) & SET_SPEED) !== 0
+  const count = Math.round(100 / step)
+  // A few speeds get a button each; many get a slider.
+  const speeds = settable && count <= 6 ? Array.from({ length: count }, (_, index) => Math.round((index + 1) * step)) : []
 
   const toggle = () =>
     callService('fan', on ? 'turn_off' : 'turn_on', { entity_id: id }, { [id]: { state: on ? 'off' : 'on' } })
@@ -45,6 +47,15 @@ export default function FanTile({ entity: id, name, icon = Fan, ...layout }: Fan
       pressed={on}
       pending={entity?.pending}
     >
+      {settable && count > 6 && (
+        <Slider
+          label={`${nameOf(entity, id, name)} speed`}
+          value={on ? percentage : 0}
+          step={step}
+          onCommit={(value) => (value === 0 ? toggle() : setSpeed(Math.round(value)))}
+          format={(value) => (value < 1 ? 'Off' : `${Math.round(value)}%`)}
+        />
+      )}
       {speeds.length > 1 && (
         <div className="flex gap-1.5" role="group" aria-label={`${nameOf(entity, id, name)} speed`}>
           {speeds.map((speed, index) => (

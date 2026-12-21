@@ -13,6 +13,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEntity } from '../hooks'
+import { useNow, useTrend } from '../trend'
+import Sparkline from './Sparkline'
 import { accents, type Accent } from './color'
 import { domainOf, formatNumber, isUnavailable, nameOf, stringAttr, unavailableText } from './entity'
 import Tile, { type TileLayoutProps } from './Tile'
@@ -60,10 +62,14 @@ interface SensorTileProps extends TileLayoutProps {
   precision?: number
   /** Colours the tile from the value, such as warn above 1000 ppm. */
   tone?: (value: number) => Tone | undefined
+  /** Draw the last this-many hours as a line behind the reading. */
+  trend?: number
+  /** The colour of the trend line while the tile is not toned. */
+  accent?: Accent
 }
 
 /** A reading, large: a temperature, power draw, or an open door. */
-export default function SensorTile({ entity: id, name, icon, precision = 1, tone, ...layout }: SensorTileProps) {
+export default function SensorTile({ entity: id, name, icon, precision = 1, tone, trend, accent, ...layout }: SensorTileProps) {
   const entity = useEntity(id)
   const unavailable = isUnavailable(entity)
   const deviceClass = stringAttr(entity, 'device_class') ?? ''
@@ -85,6 +91,22 @@ export default function SensorTile({ entity: id, name, icon, precision = 1, tone
     )
   }
 
+  return <NumericTile {...layout} id={id} label={label} icon={icon ?? numericIcons[deviceClass] ?? Gauge} precision={precision} tone={tone} trend={trend} accent={accent} />
+}
+
+interface NumericTileProps extends TileLayoutProps {
+  id: string
+  label: string
+  icon: LucideIcon
+  precision: number
+  tone?: (value: number) => Tone | undefined
+  trend?: number
+  accent?: Accent
+}
+
+function NumericTile({ id, label, icon, precision, tone, trend, accent, ...layout }: NumericTileProps) {
+  const entity = useEntity(id)
+  const unavailable = isUnavailable(entity)
   const unit = stringAttr(entity, 'unit_of_measurement')
   const value = entity ? Number(entity.state) : NaN
   const numeric = !unavailable && entity?.state.trim() !== '' && Number.isFinite(value)
@@ -93,8 +115,9 @@ export default function SensorTile({ entity: id, name, icon, precision = 1, tone
     <Tile
       {...layout}
       name={label}
-      icon={icon ?? numericIcons[deviceClass] ?? Gauge}
+      icon={icon}
       status={unavailable ? unavailableText(entity) : level === 'bad' ? 'High' : level === 'warn' ? 'Elevated' : undefined}
+      backdrop={trend ? <Trend id={id} hours={trend} /> : undefined}
       corner={
         !unavailable && (
           <span className="text-2xl sm:text-3xl">
@@ -105,7 +128,12 @@ export default function SensorTile({ entity: id, name, icon, precision = 1, tone
       }
       active={level !== undefined}
       unavailable={unavailable}
-      accent={level ? accents[level] : undefined}
+      accent={level ? accents[level] : accent}
     />
   )
+}
+
+function Trend({ id, hours }: { id: string; hours: number }) {
+  const now = useNow(60000)
+  return <Sparkline points={useTrend(id, hours, now)} now={now} />
 }

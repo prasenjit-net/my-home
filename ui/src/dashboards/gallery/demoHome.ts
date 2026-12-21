@@ -57,6 +57,23 @@ export const demoHome: HassState[] = [
   entity('scene.good_morning', at, { friendly_name: 'Good morning' }),
   entity('scene.all_off', 'unknown', { friendly_name: 'Everything off' }),
 
+  entity('lock.front_gate', 'locked', { friendly_name: 'Front gate' }),
+  entity('alarm_control_panel.home', 'armed_home', { friendly_name: 'Alarm' }),
+  entity('vacuum.downstairs', 'cleaning', { friendly_name: 'Robot vacuum' }),
+  entity('binary_sensor.kitchen_leak', 'off', { friendly_name: 'Kitchen leak', device_class: 'moisture' }),
+  entity('binary_sensor.laundry_leak', 'off', { friendly_name: 'Laundry leak', device_class: 'moisture' }),
+  entity('binary_sensor.bathroom_leak', 'unavailable', { friendly_name: 'Bathroom leak', device_class: 'moisture' }),
+  entity('sensor.solar_power', '3150', { friendly_name: 'Solar', device_class: 'power', unit_of_measurement: 'W' }),
+  entity('camera.porch', 'recording', {
+    friendly_name: 'Porch',
+    // A drawn stand-in for a snapshot: the demo has no cameras.
+    entity_picture:
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><defs><linearGradient id="s" x2="0" y2="1"><stop offset="0" stop-color="#1e3a5f"/><stop offset="1" stop-color="#0b1220"/></linearGradient></defs><rect width="160" height="90" fill="url(#s)"/><rect y="62" width="160" height="28" fill="#14532d"/><path d="M58 62V40l22-16 22 16v22Z" fill="#334155"/><rect x="74" y="46" width="12" height="16" fill="#fbbf24"/></svg>',
+      ),
+  }),
+
   entity('weather.home', 'partlycloudy', { friendly_name: 'Home', temperature: 14 }),
   entity('person.alex', 'home', { friendly_name: 'Alex Rivera' }),
   entity('person.sam', 'not_home', { friendly_name: 'Sam Chen' }),

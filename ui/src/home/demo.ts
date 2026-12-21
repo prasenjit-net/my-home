@@ -23,6 +23,37 @@ export function startDemo(store: HomeStore, states: HassState[]) {
     states: states.map(stamp),
   })
 
+  // A day of made-up readings for trend lines: a slow wave plus noise, the
+  // same each time for the same entity.
+  store.demoHistory = (id, hours) => {
+    const current = Number(store.getEntity(id)?.state)
+    if (!Number.isFinite(current)) return []
+    let seed = [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0)
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    const end = Date.now()
+    const steps = 96
+    return Array.from({ length: steps }, (_, index): [number, number] => {
+      const at = end - hours * 3600000 + (index / steps) * hours * 3600000
+      const wave = Math.sin((index / steps) * Math.PI * 2 + seed) * 0.25
+      return [at, Math.max(0, current * (1 + wave + (random() - 0.5) * 0.15))]
+    })
+  }
+
+  // Power readings drift, so live tiles and trend lines move.
+  const drift = setInterval(() => {
+    for (const state of states) {
+      if (state.attributes.device_class !== 'power') continue
+      const current = Number(store.getEntity(state.entity_id)?.state)
+      if (!Number.isFinite(current)) continue
+      const next = Math.max(0, current * (1 + (Math.random() - 0.5) * 0.12))
+      const updated = now()
+      store.applyChange({
+        entity_id: state.entity_id,
+        state: { ...store.getEntity(state.entity_id)!, state: next.toFixed(0), last_updated: updated, last_changed: updated },
+      })
+    }
+  }, 5000)
+
   store.serviceHandler = async (domain, service, data) => {
     const { entity_id: target, ...fields } = data
     const changes = asIds(target).map((id) => {
@@ -45,7 +76,9 @@ export function startDemo(store: HomeStore, states: HassState[]) {
   }
 
   return () => {
+    clearInterval(drift)
     store.serviceHandler = undefined
+    store.demoHistory = undefined
     for (const timer of timers) {
       clearTimeout(timer)
     }

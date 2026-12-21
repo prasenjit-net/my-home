@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Clapperboard, Power, Sun } from 'lucide-react'
+import { ArrowLeft, Clapperboard, Droplets, Power, Sun } from 'lucide-react'
 import DashboardShell from '../../home/components/DashboardShell'
 import { useKiosk } from '../../home/kiosk/context'
 import {
+  CameraTile,
   ClimateTile,
   CoverTile,
   FanTile,
@@ -14,7 +15,9 @@ import {
   SceneButton,
   Section,
   SensorTile,
+  StateTile,
   SwitchTile,
+  WatchTile,
   accents,
 } from '../../home/tiles'
 
@@ -69,7 +72,8 @@ export default function GalleryDashboard() {
             <SensorTile entity="sensor.living_room_temperature" />
             <SensorTile entity="sensor.living_room_humidity" precision={0} />
             <SensorTile entity="sensor.living_room_co2" precision={0} tone={co2} />
-            <SensorTile entity="sensor.house_power" precision={0} />
+            <SensorTile entity="sensor.house_power" precision={0} trend={24} accent={accents.climate} />
+            <SensorTile entity="sensor.solar_power" precision={0} trend={24} accent={accents.light} />
           </Grid>
         </Section>
 
@@ -78,6 +82,22 @@ export default function GalleryDashboard() {
             <MediaTile entity="media_player.living_room_speaker" />
             <CoverTile entity="cover.living_room_blinds" />
             <CoverTile entity="cover.garage_door" />
+          </Grid>
+        </Section>
+
+        <Section title="Cameras and security">
+          <Grid>
+            <CameraTile entity="camera.porch" />
+            <StateTile entity="lock.front_gate" />
+            <StateTile entity="alarm_control_panel.home" />
+            <StateTile entity="cover.garage_door" name="Garage door (view only)" />
+            <StateTile entity="vacuum.downstairs" />
+            <WatchTile
+              name="Water leaks"
+              icon={Droplets}
+              okText="All dry"
+              entities={['binary_sensor.kitchen_leak', 'binary_sensor.laundry_leak', 'binary_sensor.bathroom_leak']}
+            />
           </Grid>
         </Section>
 

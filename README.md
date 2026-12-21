@@ -46,6 +46,25 @@ On **People**, an admin adds someone and passes on the temporary password my-hom
 
 A sign-in lasts while the device is used at least once every 30 days, for up to 90 days, so a wall tablet stays signed in. Under **Settings**, you can change your password, which signs out your other devices, and sign out any device. Over HTTPS the session cookie is `__Host-my_home_session` and Secure. Over plain HTTP on the LAN, where a Secure cookie cannot be set, it is `my_home_session`. Every API route except `/api/auth/login`, `/api/auth/me`, and `/api/dashboards/manifest` needs a session.
 
+## Backup and restore
+
+An admin backs up and restores everything my-home stores on the **Backup** page, or on the server:
+
+```bash
+my-home backup                                   # writes my-home-backup-<time>.json
+docker exec my-home my-home backup --out - > my-home-backup.json
+```
+
+A backup is one JSON file with every account, task, template, and run. It leaves out sign-ins, and `config.yaml` and `.env`, so back those up separately. The file holds password hashes: keep it somewhere safe. A backup made by an older version restores into a newer one. A newer one is refused.
+
+Restoring wipes everything on the server and replaces it with the backup. my-home first saves the data it replaces in a `backups` folder next to the database, keeping the last three copies, and everyone signs in again afterwards. On the **Backup** page, a server that already holds data asks for your password. On a new server, create an admin with `my-home user add <username> --admin`, sign in, and restore: you then sign in with an account from the backup. The page takes backups of up to 100 MB. A command-line restore takes any size, but only while the server is stopped:
+
+```bash
+docker compose stop my-home
+docker compose run --rm -v ./my-home-backup.json:/backup.json:ro my-home restore /backup.json
+docker compose start my-home
+```
+
 ## Home Assistant
 
 Give my-home its own Home Assistant user that isn't an administrator. The token can do whatever its user can, and an administrator's token can also change Home Assistant's settings, add integrations, and read every secret Home Assistant holds.

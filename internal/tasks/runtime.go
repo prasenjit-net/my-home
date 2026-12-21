@@ -53,6 +53,7 @@ type Runtime struct {
 
 	mu           sync.Mutex
 	started      bool
+	everStarted  bool
 	cancelClaims context.CancelFunc
 	cancelWork   context.CancelFunc
 	wg           sync.WaitGroup
@@ -96,7 +97,11 @@ func NewRuntime(opts RuntimeOptions) (*Runtime, error) {
 	}, nil
 }
 
-func (r *Runtime) BootID() string { return r.bootID }
+func (r *Runtime) BootID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bootID
+}
 
 func (r *Runtime) LateGrace() time.Duration { return r.opts.LateGrace }
 
@@ -110,13 +115,18 @@ func (r *Runtime) Start(ctx context.Context) error {
 	if r.started {
 		return errors.New("task runtime already started")
 	}
+	// A restart, such as after a restore, claims under a new boot ID, so
+	// recovery treats runs abandoned by the previous start as interrupted.
+	if r.everStarted {
+		r.bootID = rand.Text()
+	}
 	pending, err := r.opts.Store.Recover(ctx, r.bootID, r.now())
 	if err != nil {
 		return fmt.Errorf("recover task runs: %w", err)
 	}
 	claimCtx, cancelClaims := context.WithCancel(context.Background())
 	workCtx, cancelWork := context.WithCancel(context.Background())
-	r.cancelClaims, r.cancelWork, r.started = cancelClaims, cancelWork, true
+	r.cancelClaims, r.cancelWork, r.started, r.everStarted = cancelClaims, cancelWork, true, true
 	r.wg.Add(2)
 	go func() {
 		defer r.wg.Done()

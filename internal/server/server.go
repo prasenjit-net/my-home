@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/prasenjit-net/my-home/internal/api"
 	"github.com/prasenjit-net/my-home/internal/auth"
+	"github.com/prasenjit-net/my-home/internal/backup"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/homeassistant"
 	"github.com/prasenjit-net/my-home/internal/tasks"
@@ -53,6 +55,8 @@ type App struct {
 	auth      *auth.Service
 	runtime   *tasks.Runtime
 	tasks     *tasks.Service
+	backups   *backup.Manager
+	lock      *backup.Lock
 	stopHome  context.CancelFunc
 	homeDone  chan struct{}
 	isStarted bool
@@ -82,21 +86,48 @@ func (a *App) Start(ctx context.Context) error {
 	if a.isStarted {
 		return errors.New("app already started")
 	}
-	store, err := tasks.OpenStore(ctx, a.cfg.Tasks.DatabasePath)
+	path := a.cfg.Tasks.DatabasePath
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create database folder: %w", err)
+	}
+	// Held while the server runs, so a command-line restore cannot run
+	// under it.
+	lock, err := backup.LockDatabase(path)
+	if errors.Is(err, backup.ErrLocked) {
+		return fmt.Errorf("another my-home process is using %s: a server already running, or a restore under way", path)
+	}
 	if err != nil {
+		return fmt.Errorf("lock database: %w", err)
+	}
+	store, err := tasks.OpenStore(ctx, path)
+	if err != nil {
+		lock.Release()
 		return fmt.Errorf("open task database: %w", err)
 	}
-	users, err := auth.OpenStore(ctx, a.cfg.Tasks.DatabasePath)
+	users, err := auth.OpenStore(ctx, path)
 	if err != nil {
 		store.Close()
+		lock.Release()
 		return fmt.Errorf("open user database: %w", err)
 	}
 	authService, err := auth.NewService(auth.Options{Store: users, Logger: a.logger.With("component", "auth"), Now: a.options.Now})
 	if err != nil {
 		store.Close()
 		users.Close()
+		lock.Release()
 		return err
 	}
+	backups, err := backup.Open(ctx, backup.Options{
+		Path: path, Logger: a.logger.With("component", "backup"), Now: a.options.Now, AppVersion: a.build.Version,
+		Pause: a.pauseTasks,
+	})
+	if err != nil {
+		store.Close()
+		users.Close()
+		lock.Release()
+		return fmt.Errorf("open database for backups: %w", err)
+	}
+	backups.RemoveLeftovers()
 	homeCtx, stopHome := context.WithCancel(context.Background())
 	homeDone := make(chan struct{})
 	go func() {
@@ -127,9 +158,11 @@ func (a *App) Start(ctx context.Context) error {
 		<-homeDone
 		store.Close()
 		users.Close()
+		backups.Close()
+		lock.Release()
 		return fmt.Errorf("start task runtime: %w", err)
 	}
-	a.users, a.auth = users, authService
+	a.users, a.auth, a.backups, a.lock = users, authService, backups, lock
 	a.store, a.runtime, a.tasks, a.stopHome, a.homeDone, a.isStarted = store, runtime, service, stopHome, homeDone, true
 	return nil
 }
@@ -152,7 +185,16 @@ func (a *App) Stop(ctx context.Context) error {
 	runtimeErr := a.runtime.Stop(ctx)
 	a.stopHome()
 	<-a.homeDone
-	return errors.Join(runtimeErr, a.store.Close(), a.users.Close())
+	return errors.Join(runtimeErr, a.store.Close(), a.users.Close(), a.backups.Close(), a.lock.Release())
+}
+
+// pauseTasks stops the task runtime while a restore replaces the data under
+// it, and returns a function that starts it again.
+func (a *App) pauseTasks(ctx context.Context) (func() error, error) {
+	if err := a.runtime.Stop(ctx); err != nil {
+		return nil, err
+	}
+	return func() error { return a.runtime.Start(context.Background()) }, nil
 }
 
 func (a *App) Handler() http.Handler {
@@ -167,7 +209,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(a.hosts.Handler)
 	r.Use(securityHeaders(a.cfg, devProxy))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Stopping: a.stopping}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Backups: a.backups, Stopping: a.stopping}))
 
 	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

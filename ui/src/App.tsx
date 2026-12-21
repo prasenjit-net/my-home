@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import AdminOnly from './auth/AdminOnly'
 import Layout from './components/Layout'
 import AgentPage from './pages/AgentPage'
+import BackupPage from './pages/BackupPage'
 import DashboardPage from './pages/DashboardPage'
 import DashboardViewPage from './pages/DashboardViewPage'
 import SettingsPage from './pages/SettingsPage'
@@ -25,6 +26,7 @@ function App() {
         <Route path="voice" element={<Navigate to="/agent" replace />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+        <Route path="backup" element={<AdminOnly><BackupPage /></AdminOnly>} />
       </Route>
     </Routes>
   )

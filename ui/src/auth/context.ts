@@ -6,6 +6,8 @@ export interface AuthState {
   signOut: () => Promise<void>
   /** Replaces the signed-in user, such as after a password change. */
   signedIn: (user: User) => void
+  /** Shows the sign-in page after the session ended on the server, such as by a restore. */
+  sessionEnded: () => void
 }
 
 export const AuthContext = createContext<AuthState | null>(null)

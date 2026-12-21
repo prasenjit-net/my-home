@@ -496,3 +496,29 @@ func TestAllowlist(t *testing.T) {
 		}
 	}
 }
+
+// A restore stops the runtime and starts it again. The second start must
+// claim under a new boot ID, or recovery would not treat runs the first one
+// abandoned as interrupted.
+func TestRuntimeRestartUsesANewBootID(t *testing.T) {
+	store := openTestStore(t, filepath.Join(t.TempDir(), "tasks.db"))
+	defer store.Close()
+	runtime := newTestRuntime(t, store, newFakeHome(nil), &testClock{now: taskTestTime})
+	first := runtime.BootID()
+	if err := runtime.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.BootID() != first {
+		t.Fatal("the first start keeps the boot ID it was made with")
+	}
+	if err := runtime.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Stop(t.Context())
+	if runtime.BootID() == first {
+		t.Fatal("a restart must claim under a new boot ID")
+	}
+}

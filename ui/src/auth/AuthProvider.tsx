@@ -35,8 +35,13 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.setQueryData<AuthStatus>(meKey, { needs_admin: false })
   }, [queryClient, forgetAppData])
 
+  const sessionEnded = useCallback(() => {
+    forgetAppData()
+    queryClient.setQueryData<AuthStatus>(meKey, { needs_admin: false })
+  }, [queryClient, forgetAppData])
+
   const user = me.data?.user
-  const value = useMemo(() => (user ? { user, signOut, signedIn } : null), [user, signOut, signedIn])
+  const value = useMemo(() => (user ? { user, signOut, signedIn, sessionEnded } : null), [user, signOut, signedIn, sessionEnded])
 
   if (me.isPending) {
     return <div className="flex h-screen items-center justify-center bg-gray-50 text-sm text-gray-500 dark:bg-slate-950 dark:text-slate-400">Loading…</div>

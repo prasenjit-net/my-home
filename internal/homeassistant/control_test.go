@@ -39,6 +39,41 @@ func TestAllowlistPatterns(t *testing.T) {
 	}
 }
 
+func TestAllowlistNamesScriptsOneByOne(t *testing.T) {
+	// Entities * must not reach every script: only the named ones run.
+	allow := Allowlist{
+		Actions:  []string{"light.*", "scene.turn_on"},
+		Entities: []string{"*"},
+		Scripts:  []string{"script.wind_down", "script.outdoor_*"},
+	}
+	for _, tc := range []struct {
+		action   string
+		entities []string
+		ok       bool
+	}{
+		{"script.turn_on", []string{"script.wind_down"}, true},
+		{"script.turn_off", []string{"script.wind_down"}, true},
+		{"script.turn_on", []string{"script.outdoor_lighting_control"}, true},
+		{"script.turn_on", []string{"script.wind_down", "script.outdoor_lighting_control"}, true},
+		{"script.turn_on", []string{"script.away_mode"}, false},
+		{"script.turn_on", []string{"script.wind_down", "script.away_mode"}, false},
+		{"script.toggle", []string{"script.wind_down"}, false},
+		{"script.reload", nil, false},
+		{"script.turn_on", nil, false},
+		// Only the script services start a listed script.
+		{"homeassistant.turn_on", []string{"script.wind_down"}, false},
+	} {
+		if err := allow.Check(tc.action, tc.entities); (err == nil) != tc.ok {
+			t.Errorf("Check(%s, %v) = %v, want ok=%v", tc.action, tc.entities, err, tc.ok)
+		}
+	}
+	// Scripts already allowed through Actions and Entities keep working.
+	everything := Allowlist{Actions: []string{"*"}, Entities: []string{"*"}}
+	if err := everything.Check("lock.unlock", []string{"lock.front_door"}); err != nil {
+		t.Errorf("* should allow everything: %v", err)
+	}
+}
+
 func controlServer(t *testing.T, client *Client) *httptest.Server {
 	t.Helper()
 	handler := NewControlHandler(client, Allowlist{Actions: []string{"light.*"}, Entities: []string{"light.*"}}, quietLogger())

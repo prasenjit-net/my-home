@@ -26,6 +26,10 @@ type DashboardConfig struct {
 	// AllowedPictures lists the entities whose pictures, such as camera
 	// snapshots and album art, dashboards may show.
 	AllowedPictures []string `mapstructure:"allowed_pictures" yaml:"allowed_pictures"`
+	// AllowedScripts lists the scripts dashboards may start and stop. A
+	// script can do anything, so name each one: patterns in AllowedActions
+	// and AllowedEntities do not reach them.
+	AllowedScripts []string `mapstructure:"allowed_scripts" yaml:"allowed_scripts"`
 }
 
 // AgentConfig chooses the model behind the Agent. API keys stay in the
@@ -112,6 +116,7 @@ func Default() Config {
 			},
 			AllowedEntities: []string{"*"},
 			AllowedPictures: []string{"*"},
+			AllowedScripts:  []string{},
 		},
 		Agent: AgentConfig{Provider: "openai"},
 	}
@@ -150,6 +155,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("dashboard.allowed_actions", defaults.Dashboard.AllowedActions)
 	v.SetDefault("dashboard.allowed_entities", defaults.Dashboard.AllowedEntities)
 	v.SetDefault("dashboard.allowed_pictures", defaults.Dashboard.AllowedPictures)
+	v.SetDefault("dashboard.allowed_scripts", defaults.Dashboard.AllowedScripts)
 	v.SetDefault("agent.provider", defaults.Agent.Provider)
 	v.SetDefault("agent.model", defaults.Agent.Model)
 }

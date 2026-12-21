@@ -38,7 +38,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	})
 	r.Get("/home/stream", stream.ServeHTTP)
 	control := homeassistant.NewControlHandler(deps.Home, homeassistant.Allowlist{
-		Actions: cfg.Dashboard.AllowedActions, Entities: cfg.Dashboard.AllowedEntities,
+		Actions: cfg.Dashboard.AllowedActions, Entities: cfg.Dashboard.AllowedEntities, Scripts: cfg.Dashboard.AllowedScripts,
 	}, logger)
 	// Refuse calls from other sites' pages: a device switch is worth forging.
 	r.With(http.NewCrossOriginProtection().Handler).Post("/home/services/{domain}/{service}", control.CallService)

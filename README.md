@@ -115,6 +115,22 @@ Build dashboards from the tiles in `ui/src/home/tiles/`: `LightTile` (tap to swi
 
 If the page loses the server, or the server loses Home Assistant, the dashboard dims, ignores taps, and says so at the top, rather than showing old states as current. A failed change goes back to Home Assistant's state and shows why.
 
+### On a wall tablet
+
+Add `?kiosk` to a dashboard's address, such as `/d/kitchen?kiosk`, or choose **Open as wall tablet** on the dashboards page. In kiosk mode the dashboard:
+
+- keeps the screen on, and goes full-screen on the first tap where the browser allows it
+- dims from 22:30 to 06:30. The first tap on a dimmed screen only wakes it, so nothing is switched by someone feeling their way in the dark. It stays bright for a minute after the last tap.
+- scrolls back to the top after two minutes untouched
+- reloads once a day at 03:30 if nobody is using it, so a tablet left on for weeks starts fresh
+- moves its content a pixel or two every five minutes, against burn-in on OLED screens
+
+Change any of these for one dashboard with `kiosk` in its entry in `ui/src/dashboards/index.ts`, such as `kiosk: { dim: { from: '21:00', to: '07:00', brightness: 0.15 } }` or `dim: false`.
+
+To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Safari's share menu on an iPad, or Chrome's menu on Android). It then opens full-screen, straight into that dashboard.
+
+Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
+
 Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone who can reach the server can use a dashboard, so keep my-home on a trusted network.
 
 The browser never talks to Home Assistant. `GET /api/home/stream` sends Server-Sent Events: a `snapshot` of the requested entities (`?entities=light.kitchen,sensor.hall_temperature`, or all of them), then a `state` event per change and a `status` event when the Home Assistant connection changes. After Home Assistant reconnects it sends a new snapshot. `POST /api/home/services/{domain}/{service}` calls a service. Its JSON body must name targets in `entity_id`. Areas, devices, and other targets are refused, because the allowlist cannot see what they reach. Requests from other websites are refused.

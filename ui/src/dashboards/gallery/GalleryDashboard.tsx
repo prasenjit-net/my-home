@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Clapperboard, Power, Sun } from 'lucide-react'
 import DashboardShell from '../../home/components/DashboardShell'
+import { useKiosk } from '../../home/kiosk/context'
 import {
   ClimateTile,
   CoverTile,
@@ -24,14 +25,19 @@ const co2 = (ppm: number) => (ppm >= 1500 ? 'bad' : ppm >= 1000 ? 'warn' : undef
  * writing a dashboard: each tile takes an entity ID and works out the rest.
  */
 export default function GalleryDashboard() {
+  const kiosk = useKiosk()
   return (
     <DashboardShell theme="night">
       <div className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:px-8 sm:py-10">
         <div className="space-y-6">
-          <Link to="/dashboards" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            Dashboards · a pretend home, nothing here touches real devices
-          </Link>
+          {kiosk.enabled ? (
+            <p className="text-sm text-slate-400">A pretend home: nothing here touches real devices.</p>
+          ) : (
+            <Link to="/dashboards" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Dashboards · a pretend home, nothing here touches real devices
+            </Link>
+          )}
           <HeaderBar title="Living room" weather="weather.home" people={['person.alex', 'person.sam']} />
         </div>
 

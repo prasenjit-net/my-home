@@ -1,4 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import type { KioskOptions } from '../home/kiosk/options'
 import type { HassState } from '../home/types'
 
 /**
@@ -16,6 +17,9 @@ export interface DashboardDefinition {
   /** Runs the dashboard against these pretend entities instead of Home
    * Assistant. */
   demo?: () => Promise<HassState[]>
+  /** How the dashboard behaves on a wall tablet, when opened with ?kiosk:
+   * when to dim, when to reload. See KioskOptions for the defaults. */
+  kiosk?: KioskOptions
   component: LazyExoticComponent<ComponentType>
 }
 

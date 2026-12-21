@@ -51,6 +51,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 	r.Get("/voice/status", voiceHandler.Status)
 	r.Get("/voice/conversation", voiceHandler.Conversation)
 	mountTasks(r, deps.Tasks)
+	r.Get("/dashboards/manifest", dashboardManifest)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
@@ -62,7 +63,7 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Search } from 'lucide-react'
 import clsx from 'clsx'
 import DashboardShell from '../home/components/DashboardShell'
+import { useKiosk } from '../home/kiosk/context'
 import { useCallService, useEntity, useEntityIds, useHomeConnection } from '../home/hooks'
 
 /** Domains whose entities turn on and off with <domain>.toggle. */
@@ -20,6 +21,7 @@ export default function EntitiesDashboard() {
   const ids = useEntityIds()
   const { status } = useHomeConnection()
   const [query, setQuery] = useState('')
+  const kiosk = useKiosk()
 
   const domains = useMemo(() => {
     const counts = new Map<string, number>()
@@ -38,10 +40,12 @@ export default function EntitiesDashboard() {
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Link to="/dashboards" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
-              <ArrowLeft className="h-4 w-4" aria-hidden />
-              Dashboards
-            </Link>
+            {!kiosk.enabled && (
+              <Link to="/dashboards" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
+                <ArrowLeft className="h-4 w-4" aria-hidden />
+                Dashboards
+              </Link>
+            )}
             <h1 className="text-3xl font-semibold tracking-tight">All entities</h1>
             <p className="mt-1 text-sm text-slate-400">
               {status?.synced ? `${ids.length} entities, updating live` : 'Waiting for Home Assistant…'}

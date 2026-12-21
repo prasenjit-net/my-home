@@ -195,3 +195,17 @@ body {
     transition: none;
   }
 }
+
+/* A dashboard running as a wall tablet (?kiosk). */
+.kiosk,
+.kiosk body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Keep content clear of notches and rounded corners when full-screen. */
+.dash {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}

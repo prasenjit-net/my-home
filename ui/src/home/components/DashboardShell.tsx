@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import { useHomeConnection } from '../hooks'
+import Kiosk from '../kiosk/Kiosk'
+import { useKiosk } from '../kiosk/context'
 import ConnectionStrip from './ConnectionStrip'
 import ErrorToast from './ErrorToast'
 
@@ -20,6 +22,7 @@ interface DashboardShellProps {
  */
 export default function DashboardShell({ theme = 'night', className, children }: DashboardShellProps) {
   const { stale } = useHomeConnection()
+  const kiosk = useKiosk()
   return (
     <div className={clsx('dash min-h-screen', `dash-theme-${theme}`, className)}>
       <ConnectionStrip />
@@ -27,7 +30,7 @@ export default function DashboardShell({ theme = 'night', className, children }:
         aria-busy={stale}
         className={clsx('transition-opacity duration-300', stale && 'pointer-events-none opacity-50 saturate-50')}
       >
-        {children}
+        {kiosk.enabled ? <Kiosk options={kiosk.options}>{children}</Kiosk> : children}
       </div>
       <ErrorToast />
     </div>

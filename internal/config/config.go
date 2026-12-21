@@ -23,6 +23,9 @@ type Config struct {
 type DashboardConfig struct {
 	AllowedActions  []string `mapstructure:"allowed_actions" yaml:"allowed_actions"`
 	AllowedEntities []string `mapstructure:"allowed_entities" yaml:"allowed_entities"`
+	// AllowedPictures lists the entities whose pictures, such as camera
+	// snapshots and album art, dashboards may show.
+	AllowedPictures []string `mapstructure:"allowed_pictures" yaml:"allowed_pictures"`
 }
 
 // AgentConfig chooses the model behind the Agent. API keys stay in the
@@ -108,6 +111,7 @@ func Default() Config {
 				"input_boolean.*", "scene.turn_on",
 			},
 			AllowedEntities: []string{"*"},
+			AllowedPictures: []string{"*"},
 		},
 		Agent: AgentConfig{Provider: "openai"},
 	}
@@ -145,6 +149,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
 	v.SetDefault("dashboard.allowed_actions", defaults.Dashboard.AllowedActions)
 	v.SetDefault("dashboard.allowed_entities", defaults.Dashboard.AllowedEntities)
+	v.SetDefault("dashboard.allowed_pictures", defaults.Dashboard.AllowedPictures)
 	v.SetDefault("agent.provider", defaults.Agent.Provider)
 	v.SetDefault("agent.model", defaults.Agent.Model)
 }

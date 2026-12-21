@@ -49,6 +49,7 @@ func TestRenderReadsBack(t *testing.T) {
 	cfg.Tasks.AllowedEntities = []string{"light.*", "switch.a,b", "*"}
 	cfg.Dashboard.AllowedActions = []string{"light.*", "scene.turn_on"}
 	cfg.Dashboard.AllowedEntities = []string{"light.kitchen_*", "scene.*"}
+	cfg.Dashboard.AllowedPictures = []string{"camera.front_*"}
 	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
 	rendered, err := Render(cfg)
 	if err != nil {

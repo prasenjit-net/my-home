@@ -44,7 +44,18 @@ type Server struct {
 	connections     int
 	release         chan struct{}
 	changed         chan struct{}
+	history         map[string][]HistoryState
+	historyQueries  []string
 }
+
+// HistoryState is one recorded state, as the history API returns it.
+type HistoryState struct {
+	State string
+	At    time.Time
+}
+
+// Picture is the body the fake serves for every camera_proxy request.
+var Picture = []byte("\xff\xd8fake-jpeg")
 
 type state struct {
 	EntityID    string         `json:"entity_id"`
@@ -63,6 +74,8 @@ func New(t testing.TB) *Server {
 	mux.HandleFunc("/api/websocket", s.websocket)
 	mux.HandleFunc("POST /api/services/{domain}/{service}", s.service)
 	mux.HandleFunc("GET /api/services", s.services)
+	mux.HandleFunc("GET /api/camera_proxy/{entity}", s.cameraProxy)
+	mux.HandleFunc("GET /api/history/period/{start}", s.historyPeriod)
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
@@ -404,6 +417,53 @@ func (s *Server) HoldStates() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.holdStates = true
+}
+
+// SetHistory sets what the history API returns for an entity.
+func (s *Server) SetHistory(entityID string, states []HistoryState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.history == nil {
+		s.history = map[string][]HistoryState{}
+	}
+	s.history[entityID] = states
+}
+
+// HistoryQueries returns the raw query of each history request.
+func (s *Server) HistoryQueries() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.historyQueries...)
+}
+
+func (s *Server) cameraProxy(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.URL.Query().Get("token") == "" {
+		http.Error(w, "missing token", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	_, _ = w.Write(Picture)
+}
+
+func (s *Server) historyPeriod(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+Token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	s.historyQueries = append(s.historyQueries, r.URL.RawQuery)
+	states := s.history[r.URL.Query().Get("filter_entity_id")]
+	s.mu.Unlock()
+	series := []map[string]string{}
+	for _, state := range states {
+		series = append(series, map[string]string{"state": state.State, "last_changed": state.At.Format(time.RFC3339Nano)})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode([][]map[string]string{series})
 }
 
 // SetTemperatureUnit sets the unit reported by get_config. The default is °C.

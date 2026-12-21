@@ -68,6 +68,8 @@ dashboard:
   # or a prefix ending in * ("light.*" matches a domain, "*" everything).
   allowed_actions: {{list .Dashboard.AllowedActions}}
   allowed_entities: {{list .Dashboard.AllowedEntities}}
+  # Entities whose pictures, such as camera snapshots, dashboards may show.
+  allowed_pictures: {{list .Dashboard.AllowedPictures}}
 
 agent:
   # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY in .env.

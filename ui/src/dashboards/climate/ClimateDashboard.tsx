@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import DashboardShell from '../../home/components/DashboardShell'
 import { Header } from '../scene/Header'
+import { SceneSwitcher } from '../scene/Switcher'
 import { useLayout } from '../scene/layout'
 import { useOutdoors } from '../scene/useOutdoors'
 import { HourlyStrip, WeatherReadout } from '../scene/Weather'
@@ -47,7 +48,8 @@ export default function ClimateDashboard() {
 
   return (
     <DashboardShell className="climate-dash">
-      <div className="climate" data-bright={outdoors.bright}>
+      <div className="climate scene-with-switcher" data-bright={outdoors.bright}>
+        <SceneSwitcher current="climate" />
         <Scene
           sun={outdoors.sun}
           conditions={conditions}

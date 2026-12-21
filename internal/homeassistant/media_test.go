@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,4 +150,75 @@ func TestRootIsHomeAssistantsBaseURL(t *testing.T) {
 			t.Errorf("root(%q) = %q, want %q", base, got, want)
 		}
 	}
+}
+
+func TestActivityListsWhatHappenedNewestFirst(t *testing.T) {
+	fake := hatest.New(t)
+	now := time.Date(2026, 12, 21, 22, 0, 0, 0, time.UTC)
+	fake.SetHistory("event.entrance_smart_detection", []hatest.HistoryState{
+		{State: "2026-12-20T08:00:00Z", At: now.Add(-12 * time.Hour), Attributes: map[string]any{"event_type": "vehicle"}}, // in effect at the start
+		{State: "unknown", At: now.Add(-5 * time.Hour)},
+		{State: "2026-12-21T20:00:00Z", At: now.Add(-2*time.Hour + time.Second), Attributes: map[string]any{"event_type": "person"}},
+	})
+	fake.SetHistory("binary_sensor.backyard_motion", []hatest.HistoryState{
+		{State: "on", At: now.Add(-12 * time.Hour)}, // dated to the start, as Home Assistant does
+		{State: "on", At: now.Add(-3 * time.Hour)},
+		{State: "off", At: now.Add(-3*time.Hour + time.Minute)},
+		{State: "unavailable", At: now.Add(-90 * time.Minute)},
+	})
+	fake.SetHistory("lock.entrance_gate", []hatest.HistoryState{
+		{State: "locked", At: now.Add(-20 * time.Hour)},
+		{State: "unlocked", At: now.Add(-time.Hour)},
+		{State: "locked", At: now.Add(-50 * time.Minute)},
+	})
+	client := NewClient(fake.URL, hatest.Token, quietLogger())
+	handler := NewMediaHandler(client, nil, quietLogger())
+	handler.now = func() time.Time { return now }
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/home/activity", handler.Activity)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	response, body := get(t, server, "/api/home/activity?entities=event.entrance_smart_detection,binary_sensor.backyard_motion,lock.entrance_gate&hours=12")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", response.StatusCode, body)
+	}
+	var result struct {
+		Changes []Change `json:"changes"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := []Change{
+		{EntityID: "lock.entrance_gate", State: "locked", At: now.Add(-50 * time.Minute)},
+		{EntityID: "lock.entrance_gate", State: "unlocked", At: now.Add(-time.Hour)},
+		{EntityID: "event.entrance_smart_detection", State: "2026-12-21T20:00:00Z", At: now.Add(-2 * time.Hour), EventType: "person"},
+		{EntityID: "binary_sensor.backyard_motion", State: "on", At: now.Add(-3 * time.Hour)},
+	}
+	if len(result.Changes) != len(want) {
+		t.Fatalf("changes = %+v, want %+v", result.Changes, want)
+	}
+	for i := range want {
+		got := result.Changes[i]
+		if got.EntityID != want[i].EntityID || got.State != want[i].State || !got.At.Equal(want[i].At) || got.EventType != want[i].EventType {
+			t.Errorf("change %d = %+v, want %+v", i, got, want[i])
+		}
+	}
+	if queries := fake.HistoryQueries(); len(queries) != 1 || strings.Contains(queries[0], "no_attributes") {
+		t.Errorf("history query = %v", queries)
+	}
+
+	for _, query := range []string{"", "?entities=", "?entities=Light.Bad", "?entities=lock.a&hours=0", "?entities=lock.a&hours=49", "?entities=" + manyEntities(41)} {
+		if response, _ := get(t, server, "/api/home/activity"+query); response.StatusCode != http.StatusBadRequest {
+			t.Errorf("%q: status %d, want 400", query, response.StatusCode)
+		}
+	}
+}
+
+func manyEntities(n int) string {
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = "sensor.s" + strconv.Itoa(i)
+	}
+	return strings.Join(ids, ",")
 }

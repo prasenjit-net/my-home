@@ -1,0 +1,935 @@
+/* The Security dashboard: the property under the sky, tinted by the state
+   of the alarms, locks, doors and windows. */
+
+.dash.security-dash {
+  padding: 0;
+  background: rgb(5 8 26);
+}
+
+.security {
+  --u: clamp(10px, 1.4vmin, 16px);
+  --glass: linear-gradient(155deg, rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.05) 60%, rgb(255 255 255 / 0.08));
+  --glass-edge: rgb(255 255 255 / 0.18);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 24px 60px -28px rgb(0 0 10 / 0.7);
+  /* The level's colour, for the headline and its accents. */
+  --tone: 120 226 170;
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color: white;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.security[data-level='attention'] { --tone: 255 190 92; }
+.security[data-level='home'] { --tone: 120 205 255; }
+.security[data-level='night'] { --tone: 165 160 255; }
+.security[data-level='away'] { --tone: 120 175 255; }
+.security[data-level='arming'] { --tone: 150 180 255; }
+.security[data-level='pending'] { --tone: 255 184 84; }
+.security[data-level='triggered'],
+.security[data-level='hazard'] { --tone: 255 92 92; }
+.security[data-level='offline'] { --tone: 160 166 180; }
+
+/* Under a bright sky the glass darkens, to keep white text legible. */
+.security[data-bright='true'] {
+  --glass: linear-gradient(155deg, rgb(10 20 40 / 0.44), rgb(10 20 40 / 0.32) 60%, rgb(10 20 40 / 0.38));
+  --glass-edge: rgb(255 255 255 / 0.22);
+}
+
+.security[data-bright='true'] :is(.scene-header, .scene-weather, .security-status) {
+  text-shadow: 0 1px 10px rgb(0 10 30 / 0.5);
+}
+
+.security-sky,
+.security-front {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.security-sky { z-index: 0; }
+.security-front { z-index: 2; }
+
+/* The level's tint over the sky. */
+.security-tint {
+  position: absolute;
+  inset: 0;
+  transition: background 1.2s ease, opacity 1.2s ease;
+}
+
+.security[data-level='attention'] .security-tint {
+  background: linear-gradient(to top, rgb(255 170 60 / 0.16), transparent 55%);
+}
+
+.security[data-level='home'] .security-tint {
+  background: linear-gradient(to bottom, rgb(60 140 255 / 0.16), transparent 70%);
+}
+
+.security[data-level='night'] .security-tint {
+  background: linear-gradient(to bottom, rgb(60 40 190 / 0.32), rgb(40 30 140 / 0.12) 70%);
+}
+
+.security[data-level='away'] .security-tint {
+  background: linear-gradient(to bottom, rgb(14 22 90 / 0.5), rgb(10 16 60 / 0.3) 70%);
+}
+
+.security[data-level='arming'] .security-tint {
+  background: linear-gradient(to bottom, rgb(70 110 255 / 0.2), transparent 70%);
+}
+
+.security[data-level='pending'] .security-tint {
+  background: linear-gradient(to top, rgb(255 150 30 / 0.34), rgb(255 150 30 / 0.08) 70%);
+  animation: security-throb 1.6s ease-in-out infinite;
+}
+
+.security[data-level='triggered'] .security-tint {
+  background: radial-gradient(ellipse at 50% 80%, rgb(255 40 40 / 0.45), rgb(160 0 20 / 0.35) 70%);
+  animation: security-throb 0.9s ease-in-out infinite;
+}
+
+.security[data-level='hazard'] .security-tint {
+  background: linear-gradient(to top, rgb(255 60 60 / 0.3), rgb(255 60 60 / 0.06) 70%);
+}
+
+.security[data-level='offline'] .security-tint {
+  background: rgb(40 44 60 / 0.55);
+}
+
+@keyframes security-throb {
+  0%,
+  100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* The property */
+
+.security-stage {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.security-property {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.security-property path,
+.security-property rect {
+  transition: fill 1.5s ease, opacity 1s ease;
+}
+
+.security-hit {
+  fill: transparent;
+}
+
+.security-marker,
+.security-camera {
+  cursor: pointer;
+  outline: none;
+  touch-action: manipulation;
+}
+
+.security-marker:focus-visible .security-hit,
+.security-camera:focus-visible .security-hit,
+.security-marker[data-selected='true'] .security-hit {
+  stroke: white;
+  stroke-width: 2.5;
+}
+
+.security-marker-ring {
+  fill: none;
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: security-ping 2.2s ease-out infinite;
+}
+
+.security-marker[data-tone='alert'] .security-marker-ring {
+  animation-duration: 1.1s;
+}
+
+@keyframes security-ping {
+  0% { transform: scale(1); opacity: 0.9; }
+  80%,
+  100% { transform: scale(2.3); opacity: 0; }
+}
+
+.security-label rect {
+  fill: rgb(6 10 24 / 0.66);
+  stroke: rgb(255 255 255 / 0.14);
+}
+
+.security-label text {
+  fill: white;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.security-marker[data-tone='warn'] .security-label text { fill: rgb(255 214 150); }
+.security-marker[data-tone='alert'] .security-label text { fill: rgb(255 170 170); }
+
+.security-cone {
+  transition: opacity 0.8s ease, fill 0.8s ease;
+}
+
+.security-cone[data-active='true'][data-still='false'] {
+  animation: security-cone 1.8s ease-in-out infinite;
+}
+
+@keyframes security-cone {
+  0%,
+  100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.security-camera-eye {
+  fill: rgb(120 255 170);
+}
+
+.security-camera[data-active='true'] .security-camera-eye {
+  fill: rgb(255 120 90);
+}
+
+/* The dome */
+
+.security-dome {
+  pointer-events: none;
+  animation: security-rise 1.2s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+@keyframes security-rise {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.security-dome-sweep {
+  stroke-dasharray: 46 954;
+  animation: security-sweep 7s linear infinite;
+  opacity: 0.9;
+}
+
+.security-dome[data-level='away'] .security-dome-sweep { animation-duration: 5s; }
+
+@keyframes security-sweep {
+  from { stroke-dashoffset: 1000; }
+  to { stroke-dashoffset: 0; }
+}
+
+.security-dome[data-level='arming'][data-still='false'] .security-dome-edge {
+  stroke-dasharray: 1000;
+  animation: security-draw 3s ease-in-out infinite;
+}
+
+@keyframes security-draw {
+  from { stroke-dashoffset: 1000; }
+  to { stroke-dashoffset: 0; }
+}
+
+.security-dome:is([data-level='pending'], [data-level='triggered'])[data-still='false'] {
+  animation: security-throb 0.9s ease-in-out infinite;
+}
+
+/* The layout */
+
+.security-layout {
+  height: 100%;
+  display: grid;
+  gap: calc(var(--u) * 1.1);
+  padding: calc(var(--u) * 1.6) calc(var(--u) * 2.2);
+}
+
+.security-layout > * {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+  min-height: 0;
+}
+
+.security-layout > .security-stage {
+  z-index: 1;
+}
+
+/* The side's panels sit over the sky too, where the side wrapper is only
+   a grouping (display: contents, upright). */
+.security-side > * {
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+  min-height: 0;
+}
+
+.security-area-header { grid-area: header; }
+.security-area-weather { grid-area: weather; justify-self: end; }
+.security-area-status { grid-area: status; display: grid; gap: calc(var(--u) * 0.8); align-content: start; }
+.security-stage { grid-area: stage; }
+.security-area-cameras { grid-area: cameras; }
+.security-area-entries { grid-area: entries; min-height: 0; }
+.security-area-activity { grid-area: activity; min-height: 0; }
+
+/* twin: computers and tablets on their side. The property fills the
+   middle, ways in and activity down the right, the cameras along the
+   bottom. Nothing scrolls. */
+
+.security[data-layout='twin'] .security-layout {
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 24vw, 340px);
+  grid-template-rows: auto auto minmax(0, 1fr) clamp(104px, 17vh, 170px);
+  grid-template-areas:
+    'header weather'
+    'status side'
+    'stage side'
+    'cameras side';
+}
+
+.security[data-layout='twin'] .security-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.1);
+  min-height: 0;
+}
+
+.security[data-layout='twin'] .security-area-activity {
+  flex: 1;
+}
+
+.security[data-layout='twin'] .security-stage {
+  margin: calc(var(--u) * -6) calc(var(--u) * -1) 0 calc(var(--u) * -2.2);
+}
+
+/* carousel: tablets upright. The property across the top, ways in and
+   activity side by side under it, then the cameras. Nothing scrolls. */
+
+.security[data-layout='carousel'] .security-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 0.85fr) auto;
+  grid-template-areas:
+    'header weather'
+    'status status'
+    'stage stage'
+    'entries activity'
+    'cameras cameras';
+}
+
+.security[data-layout='carousel'] .security-side {
+  display: contents;
+}
+
+.security[data-layout='carousel'] .security-stage {
+  margin: 0 calc(var(--u) * -2.2);
+}
+
+.security[data-layout='carousel'] .security-area-cameras .security-cameras {
+  height: clamp(110px, 13vh, 160px);
+}
+
+/* compact: phones and short windows. One column that scrolls. */
+
+.security[data-layout='compact'] .security-layout {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--u) * 1.6) calc(var(--u) * 1.6) calc(var(--u) * 3);
+}
+
+.security[data-layout='compact'] .security-layout > * {
+  flex: none;
+}
+
+.security[data-layout='compact'] .security-area-weather {
+  justify-self: start;
+}
+
+.security[data-layout='compact'] .security-stage {
+  height: clamp(200px, 30vh, 320px);
+  margin: 0 calc(var(--u) * -1.6);
+}
+
+.security[data-layout='compact'] .security-cameras {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 120px;
+}
+
+/* The headline */
+
+.security-status {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1.2);
+}
+
+.security-status-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 4.6);
+  height: calc(var(--u) * 4.6);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--tone) / 0.55), rgb(var(--tone) / 0.18));
+  border: 1px solid rgb(var(--tone) / 0.7);
+  box-shadow: 0 0 calc(var(--u) * 2.4) rgb(var(--tone) / 0.45);
+  transition: background 1s ease, border-color 1s ease, box-shadow 1s ease;
+}
+
+.security-status-icon svg {
+  width: 50%;
+  height: 50%;
+}
+
+.security[data-level='triggered'] .security-status-icon {
+  animation: security-throb 0.9s ease-in-out infinite;
+}
+
+.security-status-text h2 {
+  margin: 0;
+  font-size: calc(var(--u) * 2.5);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: rgb(var(--tone));
+  filter: brightness(1.15);
+}
+
+.security-status-text p {
+  margin: calc(var(--u) * 0.25) 0 0;
+  font-size: calc(var(--u) * 1.05);
+  color: rgb(226 232 240 / 0.9);
+}
+
+.security-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 0.5);
+}
+
+.security-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.35em 0.85em;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font-size: calc(var(--u) * 0.92);
+  color: rgb(226 232 240);
+  white-space: nowrap;
+}
+
+.security-badge > svg {
+  width: 1.1em;
+  height: 1.1em;
+  opacity: 0.8;
+}
+
+.security-badge b {
+  font-weight: 600;
+  color: white;
+}
+
+.security-badge:is([data-mode='away'], [data-mode='night'], [data-mode='home'], [data-mode='arming']) b { color: rgb(170 200 255); }
+.security-badge[data-mode='pending'] b { color: rgb(255 200 120); }
+.security-badge[data-mode='triggered'] b { color: rgb(255 140 140); }
+.security-badge[data-mode='unknown'] b { color: rgb(160 166 180); font-weight: 500; }
+
+.security-faces {
+  display: inline-flex;
+}
+
+.security-faces span {
+  display: grid;
+  place-items: center;
+  width: 1.6em;
+  height: 1.6em;
+  margin-left: -0.35em;
+  border-radius: 50%;
+  font-size: 0.8em;
+  font-weight: 700;
+  background: rgb(52 199 89 / 0.85);
+  border: 2px solid rgb(10 16 34);
+}
+
+.security-faces span:first-child { margin-left: 0; }
+
+.security-faces span[data-home='false'] {
+  background: rgb(100 110 130 / 0.7);
+  color: rgb(220 226 236 / 0.8);
+}
+
+.security-hazards {
+  display: grid;
+  gap: calc(var(--u) * 0.4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.security-hazards li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.55em 1em;
+  border-radius: calc(var(--u) * 1.1);
+  background: rgb(220 38 38 / 0.82);
+  font-weight: 600;
+  animation: security-throb 1.4s ease-in-out infinite;
+}
+
+.security-hazards svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.security-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 0.5);
+}
+
+.security-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  margin: 0;
+  padding: 0.45em 1em;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font-size: calc(var(--u) * 0.95);
+}
+
+.security-notice svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.security-notice[data-tone='warn'] {
+  border-color: rgb(255 200 120 / 0.55);
+  background: linear-gradient(155deg, rgb(255 180 90 / 0.26), rgb(255 150 60 / 0.08) 70%), var(--glass);
+}
+
+.security-notice[data-tone='ok'] svg { color: rgb(120 226 170); }
+.security-notice[data-tone='warn'] svg { color: rgb(255 200 120); }
+
+/* Ways in, and the activity: glass panels down the side. */
+
+.security-entries,
+.security-activity {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: calc(var(--u) * 1.1);
+  border-radius: calc(var(--u) * 1.6);
+  /* Darker than the other glass: the states are coloured text, which a
+     bright sunset would wash out. */
+  background: linear-gradient(155deg, rgb(10 16 36 / 0.58), rgb(10 16 36 / 0.44) 60%, rgb(10 16 36 / 0.5));
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+}
+
+.security-entries h2,
+.security-activity h2 {
+  margin: 0 0 calc(var(--u) * 0.6);
+  font-size: calc(var(--u) * 0.85);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(203 213 225 / 0.8);
+}
+
+.security-entries ul,
+.security-activity ol {
+  display: grid;
+  gap: calc(var(--u) * 0.2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.security-entry {
+  --c: 120 226 170;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--u) * 0.7);
+  width: 100%;
+  padding: calc(var(--u) * 0.45) calc(var(--u) * 0.55);
+  border-radius: calc(var(--u) * 0.9);
+  color: white;
+  text-align: left;
+  font-size: calc(var(--u) * 1);
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease;
+}
+
+button.security-entry:hover,
+.security-entry[data-selected='true'] {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.security-entry:focus-visible {
+  outline: 2px solid white;
+}
+
+.security-entry[data-tone='info'] { --c: 170 196 255; }
+.security-entry[data-tone='warn'] { --c: 255 190 92; }
+.security-entry[data-tone='alert'] { --c: 255 92 92; }
+.security-entry[data-tone='off'] { --c: 140 146 160; }
+
+.security-entry-icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 2.4);
+  height: calc(var(--u) * 2.4);
+  border-radius: 50%;
+  background: rgb(var(--c) / 0.16);
+  color: rgb(var(--c));
+}
+
+.security-entry-icon svg {
+  width: 55%;
+  height: 55%;
+}
+
+.security-entry-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.security-entry-state {
+  display: grid;
+  justify-items: end;
+  font-weight: 600;
+  color: rgb(var(--c));
+  white-space: nowrap;
+}
+
+.security-entry-state small {
+  font-size: 0.75em;
+  font-weight: 500;
+  color: rgb(203 213 225 / 0.75);
+}
+
+.security-activity li {
+  --c: 170 196 255;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--u) * 0.6);
+  padding: calc(var(--u) * 0.35) calc(var(--u) * 0.2);
+  font-size: calc(var(--u) * 0.95);
+  border-bottom: 1px solid rgb(255 255 255 / 0.06);
+}
+
+.security-activity li[data-tone='ok'] { --c: 120 226 170; }
+.security-activity li[data-tone='warn'] { --c: 255 190 92; }
+.security-activity li[data-tone='alert'] { --c: 255 92 92; }
+
+.security-activity li > svg {
+  width: 1.15em;
+  height: 1.15em;
+  color: rgb(var(--c));
+}
+
+.security-activity-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.security-activity time {
+  font-size: 0.85em;
+  color: rgb(203 213 225 / 0.7);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.security-empty {
+  margin: 0;
+  color: rgb(203 213 225 / 0.7);
+  font-size: calc(var(--u) * 0.95);
+}
+
+/* Cameras */
+
+.security-cameras {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: calc(var(--u) * 0.8);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.security[data-layout='compact'] .security-cameras {
+  grid-auto-flow: row;
+}
+
+.security-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--u) * 1.2);
+  border: 1px solid var(--glass-edge);
+  background: rgb(0 0 0 / 0.45);
+  box-shadow: var(--glass-shadow);
+  color: white;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.security-thumb:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.security-thumb[data-active='true'] {
+  border-color: rgb(255 190 110);
+  box-shadow: 0 0 0 2px rgb(255 190 110 / 0.6), 0 0 calc(var(--u) * 2) rgb(255 170 90 / 0.5);
+}
+
+.security-thumb-name {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 1.6em 0.8em 0.5em;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.75), transparent);
+  font-size: calc(var(--u) * 0.9);
+  font-weight: 600;
+  text-align: left;
+}
+
+.security-thumb-dot {
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: rgb(255 140 90);
+  animation: security-throb 1.2s ease-in-out infinite;
+}
+
+.security-picture {
+  position: absolute;
+  inset: 0;
+}
+
+.security-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.security-viewer .security-picture img {
+  object-fit: contain;
+}
+
+/* Night vision: grey-green, with faint scan lines. */
+.security-picture[data-ir='true'] img {
+  filter: grayscale(1) sepia(0.4) hue-rotate(65deg) saturate(1.6) brightness(1.05) contrast(1.05);
+}
+
+.security-picture[data-ir='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.12) 0 1px, transparent 1px 3px);
+  pointer-events: none;
+}
+
+.security-picture-ir,
+.security-picture-time {
+  position: absolute;
+  top: 0.5em;
+  padding: 0.1em 0.5em;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.5);
+  font-size: calc(var(--u) * 0.72);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.security-picture-ir {
+  left: 0.5em;
+  color: rgb(150 255 170);
+  letter-spacing: 0.08em;
+}
+
+.security-picture-time {
+  right: 0.5em;
+  color: rgb(226 232 240);
+  font-variant-numeric: tabular-nums;
+}
+
+.security-thumb .security-picture-time {
+  display: none;
+}
+
+.security-picture-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: rgb(148 163 184);
+}
+
+.security-picture-empty svg {
+  width: 2em;
+  height: 2em;
+}
+
+.security-picture-wait {
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.1);
+  animation: security-throb 1.4s ease-in-out infinite;
+}
+
+/* One camera, large */
+
+.security-viewer {
+  --u: clamp(10px, 1.4vmin, 16px);
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 1.6);
+  background: rgb(0 0 0 / 0.94);
+  color: white;
+}
+
+.security-viewer-backdrop {
+  position: absolute;
+  inset: 0;
+  cursor: default;
+}
+
+.security-viewer-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  padding-bottom: calc(var(--u) * 1);
+  pointer-events: none;
+  font-size: calc(var(--u) * 1.4);
+  font-weight: 600;
+}
+
+.security-viewer-head p {
+  margin: 0;
+}
+
+.security-viewer-ring {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  color: rgb(255 214 150);
+}
+
+.security-viewer-ring svg {
+  width: 1.3em;
+  height: 1.3em;
+  animation: security-throb 1s ease-in-out infinite;
+}
+
+.security-viewer-ring span {
+  font-size: 0.7em;
+  font-weight: 500;
+  color: rgb(203 213 225 / 0.8);
+}
+
+.security-viewer-close {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 2.4em;
+  height: 2.4em;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.security-viewer-close svg {
+  width: 55%;
+  height: 55%;
+}
+
+.security-viewer-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.security-viewer[data-ring='true'] .security-viewer-body {
+  border-radius: calc(var(--u) * 1.4);
+  box-shadow: 0 0 0 3px rgb(255 190 110 / 0.7);
+  overflow: hidden;
+}
+
+/* Tabs, on phones */
+
+.security-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: calc(var(--u) * 0.8);
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.security-tabs button {
+  padding: 0.55em 0;
+  border-radius: 999px;
+  color: rgb(203 213 225);
+  font-size: calc(var(--u) * 0.95);
+  font-weight: 600;
+}
+
+.security-tabs button[aria-selected='true'] {
+  background: rgb(255 255 255 / 0.18);
+  color: white;
+}
+
+.security-tab-panel {
+  touch-action: pan-y;
+}
+
+.security[data-layout='compact'] :is(.security-entries, .security-activity) {
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .security *,
+  .security-viewer * {
+    animation: none !important;
+  }
+}

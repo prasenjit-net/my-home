@@ -47,3 +47,17 @@ export function lastOccurrence(at: Date, time: string): Date | undefined {
   if (occurrence > at) occurrence.setDate(occurrence.getDate() - 1)
   return occurrence
 }
+
+const WAKE_EVENT = 'my-home:wake'
+
+/** Brightens a dimmed wall tablet for a minute, as a tap would, for something
+ * worth seeing, such as the doorbell. Outside a kiosk it does nothing. */
+export function wakeScreen() {
+  window.dispatchEvent(new Event(WAKE_EVENT))
+}
+
+/** Calls onWake whenever wakeScreen is called. */
+export function onWakeScreen(onWake: () => void) {
+  window.addEventListener(WAKE_EVENT, onWake)
+  return () => window.removeEventListener(WAKE_EVENT, onWake)
+}

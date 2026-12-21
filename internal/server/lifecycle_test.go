@@ -51,7 +51,10 @@ func TestAppRunsTasksThroughSharedHomeAssistantClient(t *testing.T) {
 
 	// The shared client's status is served to the Light Events page.
 	res := httptest.NewRecorder()
-	app.Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/home-assistant/status", nil))
+	handler := app.Handler()
+	statusRequest := httptest.NewRequest(http.MethodGet, "/api/home-assistant/status", nil)
+	statusRequest.AddCookie(signIn(t, app, handler))
+	handler.ServeHTTP(res, statusRequest)
 	var status struct{ Configured, Connected, Synced bool }
 	if err := json.Unmarshal(res.Body.Bytes(), &status); err != nil || !status.Configured || !status.Connected || !status.Synced {
 		t.Fatalf("status = %s, %v", res.Body.String(), err)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/tasks"
 )
 
@@ -25,7 +26,12 @@ const (
 	maxSessions  = 32
 	maxTurns     = 20
 	messageLimit = 4000
-	ownerCookie  = "my_home_agent"
+	// Each person may keep a few sessions open, and send a burst of turns
+	// that then refills at one every turnRefill, which bounds what one
+	// account can spend at the model provider.
+	maxOwnerSessions = 4
+	turnBurst        = 20
+	turnRefill       = 10 * time.Second
 )
 
 type Handler struct {
@@ -37,6 +43,13 @@ type Handler struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	turns    map[string]*turnBudget
+}
+
+// turnBudget is a token bucket of turns for one owner.
+type turnBudget struct {
+	tokens float64
+	at     time.Time
 }
 
 type session struct {
@@ -76,7 +89,7 @@ func New(options Options) *Handler {
 		instructions += taskInstructions
 	}
 	h := &Handler{
-		origins: http.NewCrossOriginProtection(), sessions: make(map[string]*session),
+		origins: http.NewCrossOriginProtection(), sessions: make(map[string]*session), turns: make(map[string]*turnBudget),
 		agent: agent{native: nativeTools(options.AppName, options.Version, options.Tasks), logger: options.Logger},
 	}
 
@@ -152,18 +165,27 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 			delete(h.sessions, id)
 		}
 	}
+	owner := ownerOf(r)
+	if owner == "" {
+		h.mu.Unlock()
+		writeError(w, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
 	if len(h.sessions) >= maxSessions {
 		h.mu.Unlock()
 		writeError(w, http.StatusServiceUnavailable, "Too many active agent sessions. Close a session and try again.")
 		return
 	}
-	owner := readOwner(r)
-	if owner == "" {
-		owner = rand.Text()
-		http.SetCookie(w, &http.Cookie{
-			Name: ownerCookie, Value: owner, Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
-		})
+	open := 0
+	for _, s := range h.sessions {
+		if s.owner == owner {
+			open++
+		}
+	}
+	if open >= maxOwnerSessions {
+		h.mu.Unlock()
+		writeError(w, http.StatusTooManyRequests, "You have 4 agent sessions open. Close one and try again.")
+		return
 	}
 	id := rand.Text()
 	h.sessions[id] = &session{owner: owner, expires: now.Add(sessionTTL), messages: []chatMessage{}}
@@ -174,7 +196,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	h.mu.Lock()
-	s := h.findSession(id, readOwner(r))
+	s := h.findSession(id, ownerOf(r))
 	if s == nil {
 		h.mu.Unlock()
 		sessionNotFound(w)
@@ -199,7 +221,7 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 	// The server-wide deadline is tuned for short requests. A tool turn may
 	// make multiple upstream calls, so this route gets its own write deadline.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(turnTimeout + 5*time.Second))
-	view, _, err := h.answer(r.Context(), readOwner(r), chi.URLParam(r, "id"), payload.Message, false)
+	view, _, err := h.answer(r.Context(), ownerOf(r), chi.URLParam(r, "id"), payload.Message, false)
 	if turnErr, ok := err.(*TurnError); ok {
 		writeError(w, turnErr.Status, turnErr.Message)
 		return
@@ -235,6 +257,9 @@ func (h *Handler) answer(parent context.Context, owner, id, text string, spoken 
 	case len(s.messages)/2 >= maxTurns:
 		h.mu.Unlock()
 		return sessionView{}, chatMessage{}, &TurnError{http.StatusConflict, "This session has reached 20 turns. Close it and start a new session."}
+	case !h.spendTurn(owner, time.Now()):
+		h.mu.Unlock()
+		return sessionView{}, chatMessage{}, &TurnError{http.StatusTooManyRequests, "You are sending messages faster than the agent allows. Wait a few seconds and try again."}
 	}
 	ctx, cancel := context.WithTimeout(parent, turnTimeout)
 	s.cancel = cancel
@@ -296,7 +321,7 @@ func (h *Handler) Reply(ctx context.Context, owner, id, text string) (Message, e
 func (h *Handler) close(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	h.mu.Lock()
-	s := h.findSession(id, readOwner(r))
+	s := h.findSession(id, ownerOf(r))
 	if s != nil {
 		delete(h.sessions, id)
 		if s.cancel != nil {
@@ -320,12 +345,27 @@ func (h *Handler) findSession(id, owner string) *session {
 	return s
 }
 
-func readOwner(r *http.Request) string {
-	cookie, err := r.Cookie(ownerCookie)
-	if err != nil || len(cookie.Value) < 26 || len(cookie.Value) > 128 {
-		return ""
+// ownerOf returns the signed-in user's ID, which owns agent sessions and the
+// tasks they create.
+func ownerOf(r *http.Request) string {
+	user, _ := auth.UserFrom(r.Context())
+	return user.ID
+}
+
+// spendTurn takes one turn from owner's budget. The caller holds h.mu.
+func (h *Handler) spendTurn(owner string, now time.Time) bool {
+	budget := h.turns[owner]
+	if budget == nil {
+		budget = &turnBudget{tokens: turnBurst, at: now}
+		h.turns[owner] = budget
 	}
-	return cookie.Value
+	budget.tokens = min(turnBurst, budget.tokens+now.Sub(budget.at).Seconds()/turnRefill.Seconds())
+	budget.at = now
+	if budget.tokens < 1 {
+		return false
+	}
+	budget.tokens--
+	return true
 }
 
 const sessionGone = "This agent session has closed or expired."
@@ -359,10 +399,6 @@ func responsesEndpoint(base string) string {
 	}
 	return base + "/responses"
 }
-
-// ReadOwner returns the pseudonymous agent owner ID from the request cookie,
-// so other routes can tell "this browser" from "another browser".
-func ReadOwner(r *http.Request) string { return readOwner(r) }
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})

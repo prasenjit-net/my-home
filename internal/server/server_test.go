@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/version"
 )
@@ -71,10 +73,12 @@ func TestMissingEmbeddedUI(t *testing.T) {
 		t.Fatalf("status and body = %d %q, want missing UI error", res.Code, res.Body.String())
 	}
 
+	// The API is still served: this app is not started, so it answers that
+	// it is starting rather than that the UI is missing.
 	res = httptest.NewRecorder()
 	handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/health", nil))
-	if res.Code != http.StatusOK {
-		t.Fatalf("health status = %d, want %d", res.Code, http.StatusOK)
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), "starting") {
+		t.Fatalf("health = %d %q, want the API's answer", res.Code, res.Body.String())
 	}
 }
 
@@ -94,4 +98,26 @@ func testConfig() config.Config {
 	cfg := config.Default()
 	cfg.App.URL = "http://example.com"
 	return cfg
+}
+
+const testPassword = "correct horse battery"
+
+// signIn creates the account alice on a started app, if it is missing, and
+// returns the session cookie from signing in through handler.
+func signIn(t *testing.T, app *App, handler http.Handler) *http.Cookie {
+	t.Helper()
+	if _, err := app.auth.AddUser(t.Context(), "alice", "Alice", auth.RoleUser, testPassword, false); err != nil && !errors.Is(err, auth.ErrUsernameTaken) {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"alice","password":"`+testPassword+`"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == "my_home_session" && cookie.Value != "" {
+			return cookie
+		}
+	}
+	t.Fatalf("sign in = %d: %s", response.Code, response.Body)
+	return nil
 }

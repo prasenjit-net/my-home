@@ -12,7 +12,7 @@ It lands in four pull requests. **Do not route a public hostname to my-home unti
 - `.env` and the database are readable only by their owner and are not committed.
 - The image is distroless and runs as UID 65532. Release actions are pinned to commit SHAs, and the Docker Hub token is scoped to one repository.
 
-## PR 1: ready for the tunnel
+## PR 1: ready for the tunnel ([#21](https://github.com/prasenjit-net/my-home/pull/21))
 
 - **Host check.** The server answers only to `app.url`'s host, `localhost`, IP addresses, private names (`.local`, `.home.arpa`, `.internal`, `.localhost`), and `server.allowedHosts`. Other hosts get 421. This stops DNS rebinding, where a hostile page rebinds its own domain to a LAN address and passes the same-origin checks. IP addresses and private names cannot be registered in public DNS, so a wall tablet at `http://192.168.1.20:8080` keeps working. `/livez` answers at any host.
 - **Client address.** `middleware.RealIP`, which believed `X-Forwarded-For` from anyone, is replaced. `server.clientIPHeader` (`CF-Connecting-IP`) is believed only from `server.trustedProxies`. Login rate limits in PR 2 depend on this.
@@ -49,7 +49,8 @@ A new `internal/auth` package uses the same SQLite file as tasks, so one file st
 
 - Passwords are hashed with argon2id (`golang.org/x/crypto`) and must be at least 12 characters. A login for an unknown username still checks a dummy hash, so response time does not reveal which usernames exist.
 - The session cookie:
-  - is named `__Host-my_home_session`, and is HttpOnly, Secure, and SameSite=Lax. Lax rather than Strict, so links from notifications open signed in.
+  - is HttpOnly and SameSite=Lax. Lax rather than Strict, so links from notifications open signed in.
+  - is named `__Host-my_home_session` and Secure over HTTPS: directly, or through a trusted proxy whose `X-Forwarded-Proto` (or `CF-Visitor`) says `https`. Over plain HTTP on the LAN, where browsers refuse to set a Secure cookie, it is `my_home_session`.
   - stays valid while used at least every 30 days, for at most 90 days, so wall tablets stay signed in.
 - Changing a password, disabling a user, or changing their role ends that user's other sessions.
 - Failed logins back off per username and per client address. A Cloudflare WAF rate-limiting rule on `POST /api/auth/login` adds another limit.
@@ -62,14 +63,14 @@ The first admin is created only from the command line. A web page offering to cr
 ```bash
 my-home user add <name> --admin        # prompts for the password without echo
 my-home user reset-password <name>
-docker exec my-home my-home user add <name> --admin
+docker exec -it my-home my-home user add <name> --admin
 ```
 
 Until an admin exists, the login page says which command to run.
 
 ### API
 
-- Public: `POST /api/auth/login`, plus `/livez`.
+- Public: `POST /api/auth/login`, `GET /api/auth/me` (401 with `needs_admin` when no one is signed in), and `GET /api/dashboards/manifest`, which browsers fetch without cookies for **Add to Home Screen**. Outside the API, `/livez` and the UI's files are public too.
 - Signed in:
   - `GET /api/auth/me`
   - `POST /api/auth/logout`
@@ -81,12 +82,15 @@ Until an admin exists, the login page says which command to run.
 ### Changes to existing code
 
 - The Agent's `my_home_agent` cookie is removed. Agent sessions, and the tasks they create, are owned by the signed-in user's ID. This affects `internal/agent/http.go` and `internal/voice/handler.go`. Existing tasks keep their old random owner IDs.
-- Agent and voice turns get a per-user rate limit.
+- Tasks say who created them: "you", another user's display name, or "someone else" for an old task or an account that is gone.
+- Each person may keep 4 Agent sessions open, and send a burst of 20 turns, typed or spoken, that then refills at one every 10 seconds.
 
 ### UI
 
-- A `/login` page. An auth provider loads `/api/auth/me`, and any 401 response returns to login. Kiosk routes (`/d/:slug`) need a session too.
-- **Settings › Account**, to change the password and end sessions. Signing in with a temporary password goes straight here.
+- A sign-in page, shown at whatever address was opened, so the app returns there after sign-in. An auth provider loads `/api/auth/me`, and any API call refused with 401 brings the sign-in page back. Kiosk routes (`/d/:slug`) need a session too.
+- **Settings › Account**, to change the password and end sessions.
+- Someone signed in with a temporary password (`must_change_password`) sees only a page to choose a new one. PR 3 sets temporary passwords. The page is already in place.
+- The signed-in user's name and a sign-out button sit at the foot of the navigation.
 
 ## PR 3: user management
 

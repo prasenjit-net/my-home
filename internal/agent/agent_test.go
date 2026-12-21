@@ -14,6 +14,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/prasenjit-net/my-home/internal/auth"
 )
 
 func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
@@ -140,8 +142,12 @@ func TestAgentSessionUsesNativeAndMCPTools(t *testing.T) {
 	}
 
 	path := "/sessions/" + id
-	if got := testRequest(router, nil, http.MethodGet, path, "").Code; got != http.StatusNotFound {
-		t.Errorf("session was exposed to another browser: %d", got)
+	someoneElse := &http.Cookie{Name: testUserCookie, Value: "usr_someone_else"}
+	if got := testRequest(router, someoneElse, http.MethodGet, path, "").Code; got != http.StatusNotFound {
+		t.Errorf("session was exposed to another user: %d", got)
+	}
+	if got := testRequest(router, nil, http.MethodPost, "/sessions", "").Code; got != http.StatusUnauthorized {
+		t.Errorf("a session opened without a user: %d", got)
 	}
 	requireSession(t, testRequest(router, cookie, http.MethodGet, path, ""), http.StatusOK)
 	if got := testRequest(router, cookie, http.MethodDelete, path, "").Code; got != http.StatusNoContent {
@@ -232,16 +238,20 @@ func quietLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+// createTestSession opens a session as a test user. The cookie stands in for
+// sign-in: testRequest puts its value in the request context as the user ID.
 func createTestSession(t *testing.T, router http.Handler) (string, *http.Cookie) {
 	t.Helper()
-	response := testRequest(router, nil, http.MethodPost, "/sessions", "")
+	cookie := &http.Cookie{Name: testUserCookie, Value: "usr_owner"}
+	response := testRequest(router, cookie, http.MethodPost, "/sessions", "")
 	view := requireSession(t, response, http.StatusCreated)
-	cookies := response.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || len(view.Messages) != 0 {
+	if len(view.Messages) != 0 || len(response.Result().Cookies()) != 0 {
 		t.Fatalf("invalid blank session: %#v", view)
 	}
-	return view.ID, cookies[0]
+	return view.ID, cookie
 }
+
+const testUserCookie = "test_user"
 
 func requireSession(t *testing.T, response *httptest.ResponseRecorder, wantStatus int) sessionView {
 	t.Helper()
@@ -257,8 +267,8 @@ func requireSession(t *testing.T, response *httptest.ResponseRecorder, wantStatu
 
 func testRequest(router http.Handler, cookie *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
-	if cookie != nil {
-		request.AddCookie(cookie)
+	if cookie != nil && cookie.Name == testUserCookie {
+		request = request.WithContext(auth.WithUser(request.Context(), auth.User{ID: cookie.Value}, "session"))
 	}
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)

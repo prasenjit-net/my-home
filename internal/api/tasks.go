@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/prasenjit-net/my-home/internal/agent"
+	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/tasks"
 )
 
@@ -16,6 +16,7 @@ import (
 // in Agent chat.
 type taskRoutes struct {
 	service *tasks.Service
+	auth    *auth.Service
 	origins *http.CrossOriginProtection
 }
 
@@ -29,8 +30,8 @@ type taskDetail struct {
 	CreatedBy string `json:"created_by"`
 }
 
-func mountTasks(r chi.Router, service *tasks.Service) {
-	routes := &taskRoutes{service: service, origins: http.NewCrossOriginProtection()}
+func mountTasks(r chi.Router, service *tasks.Service, users *auth.Service) {
+	routes := &taskRoutes{service: service, auth: users, origins: http.NewCrossOriginProtection()}
 	r.Group(func(r chi.Router) {
 		r.Use(routes.available)
 		r.Get("/tasks", routes.list)
@@ -63,11 +64,25 @@ func (t *taskRoutes) available(next http.Handler) http.Handler {
 	})
 }
 
-func createdBy(r *http.Request, owner string) string {
-	if viewer := agent.ReadOwner(r); viewer != "" && viewer == owner {
-		return "this browser"
+// authors returns a function that names who created a task or revision:
+// "you", another user's display name, or "someone else" for an account that
+// is gone or a task from before sign-in.
+func (t *taskRoutes) authors(r *http.Request) func(owner string) string {
+	viewer, _ := auth.UserFrom(r.Context())
+	var names map[string]string
+	if t.auth != nil {
+		names, _ = t.auth.DisplayNames(r.Context())
 	}
-	return "another browser"
+	return func(owner string) string {
+		switch {
+		case owner != "" && owner == viewer.ID:
+			return "you"
+		case names[owner] != "":
+			return names[owner]
+		default:
+			return "someone else"
+		}
+	}
 }
 
 func (t *taskRoutes) list(w http.ResponseWriter, r *http.Request) {
@@ -81,8 +96,9 @@ func (t *taskRoutes) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]taskListItem, 0, len(list))
+	createdBy := t.authors(r)
 	for _, task := range list {
-		items = append(items, taskListItem{TaskSummary: task, CreatedBy: createdBy(r, task.OwnerID)})
+		items = append(items, taskListItem{TaskSummary: task, CreatedBy: createdBy(task.OwnerID)})
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"tasks": items, "more": more})
 }
@@ -93,7 +109,7 @@ func (t *taskRoutes) get(w http.ResponseWriter, r *http.Request) {
 		taskError(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: createdBy(r, detail.OwnerID)})
+	respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: t.authors(r)(detail.OwnerID)})
 }
 
 func (t *taskRoutes) runs(w http.ResponseWriter, r *http.Request) {
@@ -118,8 +134,9 @@ func (t *taskRoutes) revisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]revisionItem, 0, len(views))
+	createdBy := t.authors(r)
 	for _, view := range views {
-		items = append(items, revisionItem{RevisionView: view, CreatedBy: createdBy(r, view.OwnerID)})
+		items = append(items, revisionItem{RevisionView: view, CreatedBy: createdBy(view.OwnerID)})
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"revisions": items})
 }
@@ -196,7 +213,7 @@ func (t *taskRoutes) lifecycle(operation func(*tasks.Service, context.Context, s
 			taskError(w, err)
 			return
 		}
-		respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: createdBy(r, detail.OwnerID)})
+		respondJSON(w, http.StatusOK, taskDetail{TaskDetail: detail, CreatedBy: t.authors(r)(detail.OwnerID)})
 	}
 }
 

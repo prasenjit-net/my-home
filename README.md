@@ -14,7 +14,11 @@ make dev-all
 
 `my-home init` writes `config.yaml` for settings and `.env` for API keys and tokens. It shows each default in brackets: my-home's default, or the current value when the files already exist. Press Enter to keep it. Keys and tokens are read without echo, and `.env` is readable only by you. A rerun keeps settings it doesn't ask about, and other variables in `.env`. `-y` accepts every default without asking and creates only missing files. Add `--force` to rewrite existing files with their current values.
 
-Open the dashboard at [localhost:8080](http://localhost:8080). The Go server proxies UI requests to Vite during development and handles API requests under `/api`.
+Create an account to sign in with, then open the dashboard at [localhost:8080](http://localhost:8080). The Go server proxies UI requests to Vite during development and handles API requests under `/api`.
+
+```bash
+go run . user add <username> --admin
+```
 
 | Command | Purpose |
 | --- | --- |
@@ -24,6 +28,21 @@ Open the dashboard at [localhost:8080](http://localhost:8080). The Go server pro
 | `make test` | Run Go tests |
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
+
+## Accounts
+
+Everyone signs in with a username and password. There are two roles: a **user** can use dashboards, the Agent, and tasks, and an **admin** can also manage accounts. my-home has no page for creating the first admin, so the first visitor to a new server cannot make themselves admin. Create it on the server:
+
+```bash
+my-home user add alice --admin --name "Alice"   # asks for the password twice, without echo
+my-home user list
+my-home user reset-password alice               # also signs alice out everywhere
+docker exec -it my-home my-home user add alice --admin
+```
+
+Accounts live in the same SQLite file as tasks (`tasks.database_path`), and the commands work while the server runs. A password needs at least 12 characters, and is stored as an argon2id hash. After five wrong passwords for one username, or twenty from one address, each further attempt waits twice as long as the last, up to 15 minutes.
+
+A sign-in lasts while the device is used at least once every 30 days, for up to 90 days, so a wall tablet stays signed in. Under **Settings**, you can change your password, which signs out your other devices, and sign out any device. Over HTTPS the session cookie is `__Host-my_home_session` and Secure. Over plain HTTP on the LAN, where a Secure cookie cannot be set, it is `my_home_session`. Every API route except `/api/auth/login`, `/api/auth/me`, and `/api/dashboards/manifest` needs a session.
 
 ## Home Assistant
 
@@ -57,7 +76,7 @@ OPENAI_API_KEY=your_api_key_here      # for provider: openai
 
 The model is `agent.model` if set, else `ANTHROPIC_MODEL` or `OPENAI_MODEL`, else the provider’s default: `claude-opus-5-5` for Anthropic and `gpt-6.1-terra` for OpenAI. Any model with tool use works. For faster voice replies on Claude, try `claude-sonnet-5-5`. Restart the server after changing the provider. [Anthropic API keys](https://console.anthropic.com/settings/keys) · [OpenAI API keys](https://developers.openai.com/api/docs/quickstart#create-and-export-an-api-key)
 
-Run `make run`, open [localhost:8080/agent](http://localhost:8080/agent), and select **New session**. Try asking for the current time or the app version to exercise the native tools. Expand **Tools used** on a reply to see which tools ran. **Close session** removes its history and cancels an in-flight turn. A session can be reopened by refreshing the same tab and expires after 30 minutes of inactivity. Sessions live in Go memory and expire on server restart.
+Run `make run`, open [localhost:8080/agent](http://localhost:8080/agent), and select **New session**. Try asking for the current time or the app version to exercise the native tools. Expand **Tools used** on a reply to see which tools ran. **Close session** removes its history and cancels an in-flight turn. A session belongs to the person signed in, can be reopened by refreshing the same tab, and expires after 30 minutes of inactivity. Each person can keep 4 sessions open, and send 20 messages in quick succession, then one every 10 seconds. Sessions live in Go memory and expire on server restart.
 
 To add MCP tool servers, set `AGENT_MCP_SERVERS` to a JSON array of named Streamable HTTP endpoints. `tokenEnv` is optional and names a separate server environment variable containing the endpoint’s bearer token. Use endpoints you trust to execute tool calls and return data to the model. [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 
@@ -94,7 +113,7 @@ A task's steps can wait, such as “turn the light off, then back on 10 minutes 
 
 Ask the Agent to alert you when a task has a problem (“and tell my phone if it fails”). It adds a Home Assistant `notify` service, which sends one notification per problem, at most hourly per task. A failed notification is recorded on the task page and is not retried. Templates are reusable tasks with typed parameters. my-home ships two: turn a light off after a delay, and turn a light off every night. Ask the Agent to use one, or to save a task as a new template (“save that as a template for any light”). Each template change saves a new version, and a task records the template version and values it was created from.
 
-Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`, and notify only through `tasks.allowed_notifications` (by default `notify.persistent_notification` and `notify.mobile_app_*`). Anyone who can reach the server can create tasks through the Agent, so keep my-home on a trusted network. [Task system design](TASK_SYSTEM_DESIGN.md)
+Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the services in `tasks.allowed_actions`, on entities that match `tasks.allowed_entities`, and notify only through `tasks.allowed_notifications` (by default `notify.persistent_notification` and `notify.mobile_app_*`). Anyone signed in can create tasks through the Agent, and pause, resume, or cancel any task. [Task system design](TASK_SYSTEM_DESIGN.md)
 
 Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a local test server instead of `https://api.openai.com/v1`.
 
@@ -137,7 +156,7 @@ To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Sa
 
 Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example through [Cloudflare Tunnel](#cloudflare-tunnel) or behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
 
-Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone who can reach the server can use a dashboard, so keep my-home on a trusted network.
+Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone signed in can use a dashboard.
 
 The browser never talks to Home Assistant. `GET /api/home/stream` sends Server-Sent Events: a `snapshot` of the requested entities (`?entities=light.kitchen,sensor.hall_temperature`, or all of them), then a `state` event per change and a `status` event when the Home Assistant connection changes. After Home Assistant reconnects it sends a new snapshot. `POST /api/home/services/{domain}/{service}` calls a service. Its JSON body must name targets in `entity_id`. Areas, devices, and other targets are refused, because the allowlist cannot see what they reach. Requests from other websites are refused. `GET /api/home/entities/{entity_id}/picture` serves an entity's picture, such as a camera snapshot or album art, which needs Home Assistant's token, for entities that match `dashboard.allowed_pictures` (default: all). `GET /api/home/entities/{entity_id}/history?hours=24` returns recent numeric values for trend lines. `GET /api/home/entities/{entity_id}/forecast?type=daily` returns a weather entity's forecast (`daily`, `hourly`, or `twice_daily`) from `weather.get_forecasts`, kept for 10 minutes.
 
@@ -168,12 +187,12 @@ The image reads `config.yaml` and `.env` from `/app`. Both are optional: without
 
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) serves my-home at your own domain over HTTPS. `cloudflared` connects out to Cloudflare, so no port is opened on your router.
 
-> **my-home has no login yet.** Anyone who reaches the address can control your devices and see your cameras. Until the login in [SECURITY_PLAN.md](SECURITY_PLAN.md) lands, put a [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) application in front of the hostname, with a policy that allows only your household's email addresses.
+Everyone signs in (see [Accounts](#accounts)). For a second check before anyone reaches the sign-in page, you can put a [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) application in front of the hostname, with a policy that allows only your household's email addresses. A Cloudflare [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) on `POST /api/auth/login` slows down guessing before it reaches my-home.
 
 1. In the Cloudflare dashboard, open **Zero Trust › Networks › Tunnels**, create a tunnel with the **Cloudflared** connector, and copy its token.
 2. Add a **public hostname** such as `home.example.com`, with service type **HTTP** and URL `my-home:8080`.
 3. Next to [docker-compose.yml](docker-compose.yml), put your `config.yaml` and `.env`, and a `cloudflared.env` containing `TUNNEL_TOKEN=<token>`. Set `app.url` in `config.yaml` to `https://home.example.com`.
-4. Run `docker compose up -d`.
+4. Run `docker compose up -d`, then create an admin with `docker compose exec my-home my-home user add <username> --admin`.
 
 The Compose file runs both containers with a read-only filesystem, no Linux capabilities, and no published port. my-home believes the visitor's address in `CF-Connecting-IP` only from `cloudflared`'s fixed address. To reach my-home on your LAN as well, uncomment `ports` in the Compose file.
 
@@ -198,7 +217,8 @@ Every response tells the browser to load scripts and styles only from my-home, t
 
 ## Repository layout
 
-- `cmd/app/` contains the `serve`, `init`, and `version` commands.
+- `cmd/app/` contains the `serve`, `init`, `user`, and `version` commands.
 - `internal/api/` contains HTTP handlers, including `/api/health` and `/api/meta`.
+- `internal/auth/` keeps accounts and sign-in sessions.
 - `internal/config/` and `internal/server/` handle settings and HTTP serving.
 - `ui/` contains the React application. `ui/src/home/` holds the live entity store and hooks for dashboards, and `ui/src/dashboards/` the dashboards themselves.

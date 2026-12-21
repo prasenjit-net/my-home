@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, ListChecks, Menu, MessageSquare, Moon, Monitor, Settings, Sun, X } from 'lucide-react'
+import { BookOpen, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
+import { useAuth } from '../auth/context'
 import { metaApi } from '../services/api'
 import { tasksApi } from '../services/tasks'
-
-type ThemeMode = 'light' | 'dark' | 'system'
-
-const themeStorageKey = 'my-home-theme'
+import { applyTheme, getInitialTheme, themeStorageKey, type ThemeMode } from '../theme'
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -20,29 +18,29 @@ const navItems = [
 
 const appRepoUrl = 'https://github.com/prasenjit-net/my-home'
 
-const getInitialTheme = (): ThemeMode => {
-  if (typeof window === 'undefined') {
-    return 'system'
-  }
-
-  const stored = window.localStorage.getItem(themeStorageKey)
-  if (stored === 'light' || stored === 'dark' || stored === 'system') {
-    return stored
-  }
-
-  return 'system'
-}
-
-const applyTheme = (mode: ThemeMode) => {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  const root = document.documentElement
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  const useDark = mode === 'dark' || (mode === 'system' && prefersDark)
-  root.classList.toggle('dark', useDark)
-  root.style.colorScheme = useDark ? 'dark' : 'light'
+/** The signed-in user, linking to their account settings, and a sign-out button. */
+function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
+  const { user, signOut } = useAuth()
+  return (
+    <div className="flex items-center gap-2 border-t border-gray-200 px-4 py-3 dark:border-slate-800">
+      <NavLink to="/settings" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-100 dark:hover:bg-slate-800">
+        <UserRound aria-hidden="true" className="h-5 w-5 shrink-0 text-gray-500 dark:text-slate-400" />
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-gray-900 dark:text-slate-100">{user.display_name}</span>
+          <span className="block text-xs text-gray-500 dark:text-slate-400">{user.role === 'admin' ? 'Admin' : 'User'}</span>
+        </span>
+      </NavLink>
+      <button
+        type="button"
+        onClick={() => void signOut()}
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        aria-label="Sign out"
+        title="Sign out"
+      >
+        <LogOut className="h-4 w-4" />
+      </button>
+    </div>
+  )
 }
 
 export default function Layout() {
@@ -162,6 +160,8 @@ export default function Layout() {
             </div>
           </div>
 
+          <SignedInAs onNavigate={() => setIsDrawerOpen(false)} />
+
           <div className="border-t border-gray-200 p-4 dark:border-slate-800">
             <div className="text-xs text-gray-500 dark:text-slate-400">
               <p className="font-medium">{meta?.name ?? 'my-home'}</p>
@@ -269,6 +269,8 @@ export default function Layout() {
               </li>
             </ul>
           </nav>
+
+          <SignedInAs onNavigate={() => setIsDrawerOpen(false)} />
 
           <div className="border-t border-gray-200 p-4 text-xs text-gray-500 dark:border-slate-800 dark:text-slate-400">
             <p className="font-medium">{meta?.name ?? 'my-home'}</p>

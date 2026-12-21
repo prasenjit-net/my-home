@@ -20,7 +20,9 @@ func TestDashboardStreamAndControlThroughTheServer(t *testing.T) {
 	server.Start()
 	t.Cleanup(server.Close)
 
-	response, err := server.Client().Get(server.URL + "/api/home/stream?entities=light.office_desk_light")
+	streamRequest, _ := http.NewRequest(http.MethodGet, server.URL+"/api/home/stream?entities=light.office_desk_light", nil)
+	streamRequest.AddCookie(h.cookie)
+	response, err := server.Client().Do(streamRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +62,7 @@ func TestDashboardStreamAndControlThroughTheServer(t *testing.T) {
 		request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/home/services/light/turn_off", strings.NewReader(`{"entity_id":"light.office_desk_light"}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Sec-Fetch-Site", site)
+		request.AddCookie(h.cookie)
 		response, err := server.Client().Do(request)
 		if err != nil {
 			t.Fatal(err)

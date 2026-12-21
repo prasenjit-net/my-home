@@ -1,20 +1,15 @@
 package api
 
 import (
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/prasenjit-net/my-home/internal/config"
-	"github.com/prasenjit-net/my-home/internal/version"
 )
 
 func TestHealthEndpoint(t *testing.T) {
-	router := NewRouter(config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Dependencies{})
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	router, signIn := signedInRouter(t)
+	req := signIn(httptest.NewRequest(http.MethodGet, "/health", nil))
 	res := httptest.NewRecorder()
 
 	router.ServeHTTP(res, req)

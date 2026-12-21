@@ -15,6 +15,9 @@ export interface HomeAssistantStatus {
   entities: number
   connected_at?: string
   error?: string
+  /** The Home Assistant user the token belongs to, once known. */
+  token_user?: string
+  token_is_admin?: boolean
 }
 
 export interface Snapshot {

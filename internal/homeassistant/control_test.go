@@ -1,6 +1,7 @@
 package homeassistant
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -162,5 +163,44 @@ func TestControlReportsHomeAssistantFailures(t *testing.T) {
 	unconfigured := controlServer(t, NewClient("", "", quietLogger()))
 	if status, body := post(t, unconfigured, "light/turn_on", "application/json", `{"entity_id":"light.hall"}`); status != http.StatusServiceUnavailable || !strings.Contains(body, "HOME_ASSISTANT_URL") {
 		t.Fatalf("unconfigured: status %d: %s", status, body)
+	}
+}
+
+func TestControlRefusesBlockedDeviceClasses(t *testing.T) {
+	fake := hatest.New(t)
+	fake.SetState("cover.garage_garage_door_garage_door", "closed", map[string]any{"device_class": "garage"})
+	fake.SetState("cover.living_room_blinds", "open", map[string]any{"device_class": "blind"})
+	client := NewClient(fake.URL, hatest.Token, quietLogger())
+	handler := NewControlHandler(client, Allowlist{
+		Actions: []string{"cover.*"}, Entities: []string{"*"}, BlockedDeviceClasses: []string{"garage", "gate", "door"},
+	}, quietLogger())
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/home/services/{domain}/{service}", handler.CallService)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	// Before the cache syncs, a device class cannot be checked.
+	if status, _ := post(t, server, "cover/close_cover", "application/json", `{"entity_id":"cover.living_room_blinds"}`); status != http.StatusServiceUnavailable {
+		t.Errorf("before sync = %d, want 503", status)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go client.Run(ctx)
+	waitFor(t, "sync", client.Synced)
+
+	for _, tt := range []struct {
+		body string
+		want int
+	}{
+		{`{"entity_id":"cover.living_room_blinds"}`, http.StatusOK},
+		{`{"entity_id":"cover.garage_garage_door_garage_door"}`, http.StatusForbidden},
+		{`{"entity_id":["cover.living_room_blinds","cover.garage_garage_door_garage_door"]}`, http.StatusForbidden},
+	} {
+		if status, body := post(t, server, "cover/open_cover", "application/json", tt.body); status != tt.want {
+			t.Errorf("%s = %d %s, want %d", tt.body, status, body, tt.want)
+		}
+	}
+	if fake.State("cover.garage_garage_door_garage_door") != "closed" {
+		t.Error("the garage door moved")
 	}
 }

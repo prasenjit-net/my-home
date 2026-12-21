@@ -80,6 +80,9 @@ dashboard:
   allowed_pictures: {{list .Dashboard.AllowedPictures}}
   # Scripts dashboards may run, named one by one, such as script.wind_down.
   allowed_scripts: {{list .Dashboard.AllowedScripts}}
+  # Device classes dashboards may never act on, whatever the lists above
+  # allow: garage doors, gates, and motorized doors. [] allows them.
+  blocked_device_classes: {{list .Dashboard.BlockedDeviceClasses}}
 
 agent:
   # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY in .env.

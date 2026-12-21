@@ -26,6 +26,7 @@ const (
 	subscriptionID   = 1
 	getStatesID      = 2
 	getConfigID      = 3
+	currentUserID    = 4
 	maxBufferedEvent = 4096
 	pingInterval     = 30 * time.Second
 	serviceTimeout   = 8 * time.Second
@@ -57,6 +58,12 @@ type Status struct {
 	Error       string     `json:"error,omitempty"`
 	ConnectedAt *time.Time `json:"connected_at,omitempty"`
 	Entities    int        `json:"entities"`
+	// TokenUser names the Home Assistant user HOME_ASSISTANT_TOKEN belongs
+	// to, and TokenIsAdmin whether that user is an administrator, once
+	// Home Assistant has said. A token for a non-admin user cannot change
+	// Home Assistant's own configuration if it leaks.
+	TokenUser    string `json:"token_user,omitempty"`
+	TokenIsAdmin *bool  `json:"token_is_admin,omitempty"`
 }
 
 // Event is delivered to subscribers: either a state change, or a change in the
@@ -106,6 +113,8 @@ type Client struct {
 	connectedAt *time.Time
 	lastErr     error
 	tempUnit    string
+	tokenUser   string
+	tokenAdmin  *bool
 	subscribers map[uint64]chan Event
 	nextSub     uint64
 }
@@ -154,6 +163,7 @@ func (c *Client) statusLocked() Status {
 	status := Status{
 		Configured: c.setupError == "", Connected: c.connected, Synced: c.synced,
 		ConnectedAt: c.connectedAt, Entities: len(c.states), Error: c.setupError,
+		TokenUser: c.tokenUser, TokenIsAdmin: c.tokenAdmin,
 	}
 	if status.Error == "" && !c.connected && c.lastErr != nil {
 		status.Error = describe(c.lastErr)
@@ -329,6 +339,9 @@ func (c *Client) session(parent context.Context) error {
 	if err == nil {
 		err = wsjson.Write(dialCtx, conn, map[string]any{"id": getConfigID, "type": "get_config"})
 	}
+	if err == nil {
+		err = wsjson.Write(dialCtx, conn, map[string]any{"id": currentUserID, "type": "auth/current_user"})
+	}
 	dialCancel()
 	if err != nil {
 		return err
@@ -390,6 +403,8 @@ func (c *Client) session(parent context.Context) error {
 				c.tempUnit = config.UnitSystem.Temperature
 				c.mu.Unlock()
 			}
+		case message.Type == "result" && message.ID == currentUserID:
+			c.noteTokenUser(message)
 		case message.Type == "event" && message.ID == subscriptionID && message.Event != nil &&
 			message.Event.EventType == "state_changed" && message.Event.Data.EntityID != "":
 			if !synced {
@@ -401,6 +416,29 @@ func (c *Client) session(parent context.Context) error {
 			}
 			c.applyEvent(*message.Event)
 		}
+	}
+}
+
+// noteTokenUser records whose token my-home holds, and warns when it is an
+// administrator's: a leaked admin token could change Home Assistant itself,
+// not only the devices it controls.
+func (c *Client) noteTokenUser(message wsMessage) {
+	var user struct {
+		Name    string `json:"name"`
+		IsAdmin bool   `json:"is_admin"`
+		IsOwner bool   `json:"is_owner"`
+	}
+	if !message.Success || json.Unmarshal(message.Result, &user) != nil {
+		return
+	}
+	admin := user.IsAdmin || user.IsOwner
+	c.mu.Lock()
+	warn := c.tokenAdmin == nil || *c.tokenAdmin != admin
+	c.tokenUser, c.tokenAdmin = user.Name, &admin
+	c.mu.Unlock()
+	if admin && warn {
+		c.logger.Warn("HOME_ASSISTANT_TOKEN belongs to a Home Assistant administrator; create a non-admin user for my-home and use its token instead",
+			"user", user.Name)
 	}
 }
 

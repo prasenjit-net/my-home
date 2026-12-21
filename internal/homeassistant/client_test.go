@@ -102,3 +102,16 @@ func TestCallServiceClassifiesFailures(t *testing.T) {
 		t.Fatalf("invalid service name accepted: %v", err)
 	}
 }
+
+func TestStatusSaysWhetherTheTokenIsAnAdmins(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		fake := hatest.New(t)
+		fake.SetTokenAdmin(admin)
+		client := startClient(t, fake)
+		waitFor(t, "token user", func() bool { return client.Status().TokenIsAdmin != nil })
+		status := client.Status()
+		if *status.TokenIsAdmin != admin || status.TokenUser != "my-home" {
+			t.Errorf("admin %v: status = %+v", admin, status)
+		}
+	}
+}

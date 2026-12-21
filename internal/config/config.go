@@ -30,6 +30,10 @@ type DashboardConfig struct {
 	// script can do anything, so name each one: patterns in AllowedActions
 	// and AllowedEntities do not reach them.
 	AllowedScripts []string `mapstructure:"allowed_scripts" yaml:"allowed_scripts"`
+	// BlockedDeviceClasses are device classes dashboards may never act on,
+	// whatever the patterns above allow: by default garage doors, gates,
+	// and motorized doors, whose entity names may not say what they are.
+	BlockedDeviceClasses []string `mapstructure:"blocked_device_classes" yaml:"blocked_device_classes"`
 }
 
 // AgentConfig chooses the model behind the Agent. API keys stay in the
@@ -127,9 +131,10 @@ func Default() Config {
 				"light.*", "switch.*", "fan.*", "cover.*", "climate.*", "media_player.*",
 				"input_boolean.*", "scene.turn_on",
 			},
-			AllowedEntities: []string{"*"},
-			AllowedPictures: []string{"*"},
-			AllowedScripts:  []string{},
+			AllowedEntities:      []string{"*"},
+			AllowedPictures:      []string{"*"},
+			AllowedScripts:       []string{},
+			BlockedDeviceClasses: []string{"garage", "gate", "door"},
 		},
 		Agent: AgentConfig{Provider: "openai"},
 	}
@@ -172,6 +177,7 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("dashboard.allowed_entities", defaults.Dashboard.AllowedEntities)
 	v.SetDefault("dashboard.allowed_pictures", defaults.Dashboard.AllowedPictures)
 	v.SetDefault("dashboard.allowed_scripts", defaults.Dashboard.AllowedScripts)
+	v.SetDefault("dashboard.blocked_device_classes", defaults.Dashboard.BlockedDeviceClasses)
 	v.SetDefault("agent.provider", defaults.Agent.Provider)
 	v.SetDefault("agent.model", defaults.Agent.Model)
 }

@@ -48,7 +48,12 @@ A sign-in lasts while the device is used at least once every 30 days, for up to 
 
 ## Home Assistant
 
-In Home Assistant, open your profile’s **Security** tab and create a **Long-lived access token**. Use an account that can read your light entities. [Home Assistant token documentation](https://contributors.home-assistant.io/core/internals/auth-api/#long-lived-access-tokens)
+Give my-home its own Home Assistant user that isn't an administrator. The token can do whatever its user can, and an administrator's token can also change Home Assistant's settings, add integrations, and read every secret Home Assistant holds.
+
+1. In Home Assistant, open **Settings › People**, add a person such as `my-home`, turn on **Allow login**, and leave **Administrator** off.
+2. Log in to Home Assistant as that user, open the profile's **Security** tab, and create a **Long-lived access token**. [Home Assistant token documentation](https://contributors.home-assistant.io/core/internals/auth-api/#long-lived-access-tokens)
+
+my-home checks whose token it has. If it's an administrator's, the server logs a warning and admins see one on the Tasks page.
 
 Add the local URL and token to the server’s `.env` file. If the hostname does not resolve from the Go server, use the local IP address.
 
@@ -158,7 +163,7 @@ To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Sa
 
 Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example through [Cloudflare Tunnel](#cloudflare-tunnel) or behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
 
-Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone signed in can use a dashboard.
+Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`, unless the entity's device class is in `dashboard.blocked_device_classes`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Scripts dashboards may run are named one by one in `dashboard.allowed_scripts` (by default none): `script.turn_on` and `script.turn_off` are allowed on those, and only those, without adding `script.*` to `allowed_actions`. A script can do anything, so list only ones you would put on a wall. Covers include garage doors and gates, so `dashboard.blocked_device_classes` (by default `[garage, gate, door]`) refuses them, whatever the entity is called. Set it to `[]` to open your garage from a dashboard. To narrow dashboards further, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone signed in can use a dashboard.
 
 The browser never talks to Home Assistant. `GET /api/home/stream` sends Server-Sent Events: a `snapshot` of the requested entities (`?entities=light.kitchen,sensor.hall_temperature`, or all of them), then a `state` event per change and a `status` event when the Home Assistant connection changes. After Home Assistant reconnects it sends a new snapshot. `POST /api/home/services/{domain}/{service}` calls a service. Its JSON body must name targets in `entity_id`. Areas, devices, and other targets are refused, because the allowlist cannot see what they reach. Requests from other websites are refused. `GET /api/home/entities/{entity_id}/picture` serves an entity's picture, such as a camera snapshot or album art, which needs Home Assistant's token, for entities that match `dashboard.allowed_pictures` (default: all). `GET /api/home/entities/{entity_id}/history?hours=24` returns recent numeric values for trend lines. `GET /api/home/entities/{entity_id}/forecast?type=daily` returns a weather entity's forecast (`daily`, `hourly`, or `twice_daily`) from `weather.get_forecasts`, kept for 10 minutes.
 
@@ -184,6 +189,24 @@ docker run -d --name my-home -p 8080:8080 \
 ```
 
 The image reads `config.yaml` and `.env` from `/app`. Both are optional: without them it runs on its defaults and `APP_*` variables, which you can also pass with `-e`. The task database is kept at `/data/my-home.db`, so mount a volume at `/data` to keep tasks when the container is replaced. The image runs as a non-root user (UID 65532). A bind-mounted data directory must be writable by that user.
+
+Each release is signed with [cosign](https://docs.sigstore.dev/cosign/) by the release workflow, which runs from `main`, with no key to keep, and each archive comes with an SPDX bill of materials (`.sbom.json`). To check a download, put it next to `checksums.txt` and `checksums.txt.sigstore.json` from the release, and run:
+
+```bash
+cosign verify-blob \
+  --certificate-identity 'https://github.com/prasenjit-net/my-home/.github/workflows/release.yml@refs/heads/main' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --bundle checksums.txt.sigstore.json checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+```
+
+To check an image:
+
+```bash
+cosign verify prasenjitnet/my-home:1.4.2 \
+  --certificate-identity 'https://github.com/prasenjit-net/my-home/.github/workflows/release.yml@refs/heads/main' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ### Cloudflare Tunnel
 

@@ -37,7 +37,8 @@ const kitchenLights = ['light.tz3000_ckkbyyn6_ts0001', 'light.tz3000_ckkbyyn6_ts
  *
  * The garage door, locks, alarm, and vacuum are shown but not controlled
  * from here. To open the garage from this dashboard, use a CoverTile instead
- * of its StateTile.
+ * of its StateTile, and take garage out of dashboard.blocked_device_classes,
+ * which otherwise makes the server refuse it.
  */
 export default function DownstairsDashboard() {
   return (

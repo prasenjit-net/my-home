@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { openHomeStream } from './connection'
 import { HomeStoreContext } from './context'
+import { startDemo } from './demo'
 import { HomeStore } from './store'
+import type { HassState } from './types'
 
 /** Tiles mount over a few frames, more so with lazy-loaded dashboards. Wait
  * this long after the last new entity before (re)opening the stream. */
@@ -14,13 +16,28 @@ interface HomeProviderProps {
   /** Reload the page when the server is redeployed, so wall tablets pick up
    * dashboard changes without anyone touching them. */
   reloadOnNewBuild?: boolean
+  /** Loads pretend entities to run against instead of Home Assistant. */
+  demo?: () => Promise<HassState[]>
   children: ReactNode
 }
 
-export default function HomeProvider({ follow = 'tracked', reloadOnNewBuild = true, children }: HomeProviderProps) {
+export default function HomeProvider({ follow = 'tracked', reloadOnNewBuild = true, demo, children }: HomeProviderProps) {
   const [store] = useState(() => new HomeStore())
 
   useEffect(() => {
+    if (demo) {
+      let stop: (() => void) | undefined
+      let cancelled = false
+      void demo().then((states) => {
+        if (!cancelled) {
+          stop = startDemo(store, states)
+        }
+      })
+      return () => {
+        cancelled = true
+        stop?.()
+      }
+    }
     const onNewBuild = reloadOnNewBuild ? () => window.location.reload() : undefined
     if (follow === 'all') {
       return openHomeStream(store, { follow: 'all', onNewBuild })
@@ -51,7 +68,7 @@ export default function HomeProvider({ follow = 'tracked', reloadOnNewBuild = tr
       clearTimeout(settle)
       close?.()
     }
-  }, [store, follow, reloadOnNewBuild])
+  }, [store, follow, reloadOnNewBuild, demo])
 
   useEffect(() => () => store.dispose(), [store])
 

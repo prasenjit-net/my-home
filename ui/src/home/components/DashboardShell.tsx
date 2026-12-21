@@ -4,7 +4,11 @@ import { useHomeConnection } from '../hooks'
 import ConnectionStrip from './ConnectionStrip'
 import ErrorToast from './ErrorToast'
 
+export type DashboardTheme = 'night' | 'warm' | 'forest' | 'dusk'
+
 interface DashboardShellProps {
+  /** The background's glow colours. */
+  theme?: DashboardTheme
   className?: string
   children: ReactNode
 }
@@ -14,10 +18,10 @@ interface DashboardShellProps {
  * states, the content dims and ignores taps, rather than showing old states
  * as if they were current.
  */
-export default function DashboardShell({ className, children }: DashboardShellProps) {
+export default function DashboardShell({ theme = 'night', className, children }: DashboardShellProps) {
   const { stale } = useHomeConnection()
   return (
-    <div className={clsx('min-h-screen bg-slate-950 text-slate-100', className)}>
+    <div className={clsx('dash min-h-screen', `dash-theme-${theme}`, className)}>
       <ConnectionStrip />
       <div
         aria-busy={stale}

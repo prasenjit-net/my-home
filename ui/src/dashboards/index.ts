@@ -1,4 +1,5 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
+import type { HassState } from '../home/types'
 
 /**
  * A dashboard lives at /d/<slug>. To add one, write its component in this
@@ -12,10 +13,20 @@ export interface DashboardDefinition {
   /** 'tracked' (the default) streams only the entities the dashboard's tiles
    * use. 'all' streams every entity, for pages that list them. */
   follow?: 'tracked' | 'all'
+  /** Runs the dashboard against these pretend entities instead of Home
+   * Assistant. */
+  demo?: () => Promise<HassState[]>
   component: LazyExoticComponent<ComponentType>
 }
 
 export const dashboards: DashboardDefinition[] = [
+  {
+    slug: 'gallery',
+    title: 'Tile gallery',
+    description: 'Every tile, running against a pretend home, so you can try them without touching real devices.',
+    demo: () => import('./gallery/demoHome').then((module) => module.demoHome),
+    component: lazy(() => import('./gallery/GalleryDashboard')),
+  },
   {
     slug: 'entities',
     title: 'All entities',

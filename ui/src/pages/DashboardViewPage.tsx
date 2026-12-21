@@ -27,7 +27,7 @@ export default function DashboardViewPage() {
 
   const Dashboard = dashboard.component
   return (
-    <HomeProvider key={dashboard.slug} follow={dashboard.follow}>
+    <HomeProvider key={dashboard.slug} follow={dashboard.follow} demo={dashboard.demo}>
       <Suspense
         fallback={
           <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">

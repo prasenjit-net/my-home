@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 import { HomeStoreContext } from './context'
 import type { Entity, HomeConnection, HomeError, Optimistic, ServiceData } from './types'
 
@@ -20,6 +20,36 @@ export function useEntity(id: string): Entity | undefined {
   useEffect(() => store.track(id), [store, id])
   const subscribe = useCallback((listener: () => void) => store.subscribeEntity(id, listener), [store, id])
   return useSyncExternalStore(subscribe, () => store.getEntity(id))
+}
+
+/** Several entities, live, in the order given. For summaries such as
+ * "3 lights on". */
+export function useEntities(ids: string[]): (Entity | undefined)[] {
+  const store = useHomeStore()
+  const key = ids.join(',')
+  useEffect(() => {
+    const untrack = (key ? key.split(',') : []).map((id) => store.track(id))
+    return () => untrack.forEach((stop) => stop())
+  }, [store, key])
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = (key ? key.split(',') : []).map((id) => store.subscribeEntity(id, listener))
+      return () => stops.forEach((stop) => stop())
+    },
+    [store, key],
+  )
+  // useSyncExternalStore needs the same array back until something changes.
+  const cache = useRef<(Entity | undefined)[]>([])
+  const read = useCallback(() => {
+    const next = (key ? key.split(',') : []).map((id) => store.getEntity(id))
+    const previous = cache.current
+    if (previous.length === next.length && previous.every((entity, index) => entity === next[index])) {
+      return previous
+    }
+    cache.current = next
+    return next
+  }, [store, key])
+  return useSyncExternalStore(subscribe, read)
 }
 
 /** Every entity ID the page has, sorted. Pages that follow 'all' use it. */

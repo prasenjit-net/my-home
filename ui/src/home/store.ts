@@ -54,6 +54,9 @@ export class HomeStore {
 
   build?: string
 
+  /** Replaces the server for demo pages: called instead of POSTing. */
+  serviceHandler?: (domain: string, service: string, data: ServiceData) => Promise<void>
+
   // Entities
 
   getEntity(id: string): Entity | undefined {
@@ -186,6 +189,10 @@ export class HomeStore {
       this.setOverride(id, expected)
     }
     try {
+      if (this.serviceHandler) {
+        await this.serviceHandler(domain, service, data)
+        return true
+      }
       await handleResponse(
         await fetch(`${API_BASE}/home/services/${domain}/${service}`, {
           method: 'POST',

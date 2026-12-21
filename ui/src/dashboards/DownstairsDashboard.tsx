@@ -27,9 +27,7 @@ const livingRoomLights = [
   'light.living_room_corridor_light',
   'light.living_room_tv_decoration_light',
 ]
-// light.loft_corridor_light is the guest bedroom's recess light, whatever
-// its ID says: Home Assistant places it in the Guest Bedroom.
-const guestLights = ['light.loft_corridor_light', 'light.guest_bedroom_floor_light', 'light.guest_bedroom_guest_bedroom_idol_lights']
+const guestLights = ['light.guest_bedroom_guest_bedroom_recess_light', 'light.guest_bedroom_floor_light', 'light.guest_bedroom_guest_bedroom_idol_lights']
 const kitchenLights = ['light.tz3000_ckkbyyn6_ts0001', 'light.tz3000_ckkbyyn6_ts0001_2', 'light.tz3000_ckkbyyn6_ts0001_3', 'light.range_light']
 
 /**
@@ -89,7 +87,7 @@ export default function DownstairsDashboard() {
 
         <Section title="Guest bedroom" aside={<RoomSummary lights={guestLights} />}>
           <Grid>
-            <LightTile entity="light.loft_corridor_light" name="Recess lights" />
+            <LightTile entity="light.guest_bedroom_guest_bedroom_recess_light" name="Recess lights" />
             <LightTile entity="light.guest_bedroom_floor_light" name="Floor lamp" />
             <LightTile entity="light.guest_bedroom_guest_bedroom_idol_lights" name="Idol lights" />
             <SceneButton entity="scene.bright_guest_bedroom" name="Bright guest bedroom" icon={Sun} accent={accents.light} />

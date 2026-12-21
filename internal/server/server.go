@@ -15,6 +15,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -50,11 +51,13 @@ type App struct {
 	stopHome  context.CancelFunc
 	homeDone  chan struct{}
 	isStarted bool
+	stopping  chan struct{}
+	stopOnce  sync.Once
 }
 
 func New(cfg config.Config, logger *slog.Logger, build version.Info, options Options) (*App, error) {
 	return &App{
-		cfg: cfg, logger: logger, build: build, options: options,
+		cfg: cfg, logger: logger, build: build, options: options, stopping: make(chan struct{}),
 		home: homeassistant.NewClient(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger),
 	}, nil
 }
@@ -104,6 +107,13 @@ func (a *App) Start(ctx context.Context) error {
 	return nil
 }
 
+// BeginShutdown ends long-lived streams. Register it with
+// http.Server.RegisterOnShutdown, since Shutdown waits for every connection
+// to go idle and a stream never does.
+func (a *App) BeginShutdown() {
+	a.stopOnce.Do(func() { close(a.stopping) })
+}
+
 // Stop drains the task runtime within the configured period, then closes the
 // Home Assistant connection and the task database.
 func (a *App) Stop(ctx context.Context) error {
@@ -111,6 +121,7 @@ func (a *App) Stop(ctx context.Context) error {
 		return nil
 	}
 	a.isStarted = false
+	a.BeginShutdown()
 	runtimeErr := a.runtime.Stop(ctx)
 	a.stopHome()
 	<-a.homeDone
@@ -125,7 +136,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(middleware.Heartbeat("/livez"))
 	r.Use(requestLogger(a.logger))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Stopping: a.stopping}))
 
 	if a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != "" {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

@@ -98,6 +98,43 @@ Tasks are stored in SQLite at `tasks.database_path`. Tasks can call only the ser
 
 Set `OPENAI_BASE_URL` to send Responses API requests to a compatible proxy or a local test server instead of `https://api.openai.com/v1`.
 
+## Dashboards
+
+Dashboards show your home live and let you control it. Each opens full-screen at its own address, such as [localhost:8080/d/entities](http://localhost:8080/d/entities), for a wall tablet or a phone. **Home dashboards** in the navigation lists them. They update the moment something changes in Home Assistant, without reloading. When the server is redeployed, an open dashboard reloads itself to pick up the new code.
+
+Dashboards are written in code, not configured in the UI. To add one, write a component in `ui/src/dashboards/` and list it in `ui/src/dashboards/index.ts`. Inside it, `useEntity('light.kitchen')` returns that entity live, and `useCallService()` changes it. The page streams only the entities its components use, so a dashboard never lists them separately. **All entities** (`/d/entities`) lists every entity, which helps when looking up IDs. **Downstairs** (`/d/downstairs`) and **Upstairs** (`/d/upstairs`) are the dashboards for each floor, and models for others.
+
+```tsx
+const kitchen = useEntity('light.kitchen')
+const callService = useCallService()
+// Shows "on" at once, until Home Assistant confirms or 5 seconds pass.
+callService('light', 'turn_on', { entity_id: 'light.kitchen' }, { 'light.kitchen': { state: 'on' } })
+```
+
+Build dashboards from the tiles in `ui/src/home/tiles/`: `LightTile` (tap to switch, drag to dim, glows in the light's colour), `SwitchTile`, `FanTile` (speeds), `ClimateTile` (setpoint and modes), `CoverTile` (blinds and garage doors, which move only from their own buttons), `MediaTile` (with album art), `SensorTile` (readings and binary sensors, with optional `tone` thresholds and a `trend` line of recent history), `SceneButton`, `CameraTile` (a snapshot every 10 seconds; tap to watch it large), `StateTile` (locks, the alarm, a garage door, or a vacuum, shown but not controlled), and `WatchTile` (many sensors in one tile, such as every leak sensor, red when one turns on), laid out with `Grid`, `Section`, `HeaderBar` (clock, weather, who's home), and `RoomSummary`. Each takes an entity ID and reads the rest from Home Assistant, so `<LightTile entity="light.kitchen" />` is a complete tile. `DashboardShell` takes a `theme`: `night`, `warm`, `forest`, or `dusk`. The **Tile gallery** (`/d/gallery`) shows every tile against a pretend home, so you can try them, and design new dashboards, without touching real devices.
+
+If the page loses the server, or the server loses Home Assistant, the dashboard dims, ignores taps, and says so at the top, rather than showing old states as current. A failed change goes back to Home Assistant's state and shows why.
+
+### On a wall tablet
+
+Add `?kiosk` to a dashboard's address, such as `/d/kitchen?kiosk`, or choose **Open as wall tablet** on the dashboards page. In kiosk mode the dashboard:
+
+- keeps the screen on, and goes full-screen on the first tap where the browser allows it
+- dims from 22:30 to 06:30. The first tap on a dimmed screen only wakes it, so nothing is switched by someone feeling their way in the dark. It stays bright for a minute after the last tap.
+- scrolls back to the top after two minutes untouched
+- reloads once a day at 03:30 if nobody is using it, so a tablet left on for weeks starts fresh
+- moves its content a pixel or two every five minutes, against burn-in on OLED screens
+
+Change any of these for one dashboard with `kiosk` in its entry in `ui/src/dashboards/index.ts`, such as `kiosk: { dim: { from: '21:00', to: '07:00', brightness: 0.15 } }` or `dim: false`.
+
+To install a dashboard, open it in kiosk mode and use **Add to Home Screen** (Safari's share menu on an iPad, or Chrome's menu on Android). It then opens full-screen, straight into that dashboard.
+
+Browsers keep a page's screen awake only over HTTPS, or on the machine running my-home. At an address such as `http://192.168.1.20:8080`, the dashboard says the screen may turn off. Either serve my-home over HTTPS, for example behind a reverse proxy such as Caddy, or turn off the tablet's auto-lock: **Settings › Display & Brightness › Auto-Lock › Never** on an iPad, or a stay-awake or kiosk browser setting on Android. On iPad, **Guided Access** also keeps the tablet on the dashboard.
+
+Dashboards can call only the services in `dashboard.allowed_actions`, on entities that match `dashboard.allowed_entities`. A pattern is an exact name, or a prefix ending in `*`: `light.*` matches a domain, and `*` matches everything. The defaults allow lights, switches, fans, covers, climate, media players, `input_boolean`, and `scene.turn_on` on any entity. They leave out locks, alarm panels, and scripts. Covers include garage doors. To keep dashboards away from one, replace `*` in `allowed_entities` with the entities dashboards may control, such as `[light.*, cover.living_room_blinds]`. Anyone who can reach the server can use a dashboard, so keep my-home on a trusted network.
+
+The browser never talks to Home Assistant. `GET /api/home/stream` sends Server-Sent Events: a `snapshot` of the requested entities (`?entities=light.kitchen,sensor.hall_temperature`, or all of them), then a `state` event per change and a `status` event when the Home Assistant connection changes. After Home Assistant reconnects it sends a new snapshot. `POST /api/home/services/{domain}/{service}` calls a service. Its JSON body must name targets in `entity_id`. Areas, devices, and other targets are refused, because the allowlist cannot see what they reach. Requests from other websites are refused. `GET /api/home/entities/{entity_id}/picture` serves an entity's picture, such as a camera snapshot or album art, which needs Home Assistant's token, for entities that match `dashboard.allowed_pictures` (default: all). `GET /api/home/entities/{entity_id}/history?hours=24` returns recent numeric values for trend lines.
+
 ## Build and run
 
 ```bash
@@ -124,4 +161,4 @@ The service reads `config.yaml` from the working directory by default. Use `--co
 - `cmd/app/` contains the `serve`, `init`, and `version` commands.
 - `internal/api/` contains HTTP handlers, including `/api/health` and `/api/meta`.
 - `internal/config/` and `internal/server/` handle settings and HTTP serving.
-- `ui/` contains the React application.
+- `ui/` contains the React application. `ui/src/home/` holds the live entity store and hooks for dashboards, and `ui/src/dashboards/` the dashboards themselves.

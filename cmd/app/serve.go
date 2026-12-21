@@ -65,6 +65,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		WriteTimeout: cfg.Server.WriteTimeout,
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
+	httpServer.RegisterOnShutdown(appServer.BeginShutdown)
 
 	errCh := make(chan error, 1)
 	go func() {

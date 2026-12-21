@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import AgentPage from './pages/AgentPage'
 import DashboardPage from './pages/DashboardPage'
+import DashboardsPage from './pages/DashboardsPage'
+import DashboardViewPage from './pages/DashboardViewPage'
 import SettingsPage from './pages/SettingsPage'
 import TaskDetailPage from './pages/TaskDetailPage'
 import TasksPage from './pages/TasksPage'
@@ -9,9 +11,11 @@ import TasksPage from './pages/TasksPage'
 function App() {
   return (
     <Routes>
+      <Route path="d/:slug" element={<DashboardViewPage />} />
       <Route path="/" element={<Layout />}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
+        <Route path="dashboards" element={<DashboardsPage />} />
         <Route path="examples" element={<Navigate to="/dashboard" replace />} />
         <Route path="light-events" element={<Navigate to="/dashboard" replace />} />
         <Route path="agent" element={<AgentPage />} />

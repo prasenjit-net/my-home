@@ -1,6 +1,6 @@
 # my-home
 
-my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. The Voice page tests speech-to-text and text-to-speech before adding a conversational assistant or home automation.
+my-home is a personal project for home automation, an AI assistant, and voice conversations at home. The current app provides a Go API, a React dashboard, and service health and build information. You can type to the Agent or talk to it hands-free.
 
 ## Local development
 
@@ -22,21 +22,7 @@ Open the dashboard at [localhost:8080](http://localhost:8080). The Go server pro
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
 
-## Voice proof of concept
-
-Add a Gemini API key to the server's `.env` file.
-
-```dotenv
-GEMINI_API_KEY=your_api_key_here
-```
-
-Start or restart the server, open [localhost:8080/voice](http://localhost:8080/voice), and allow microphone access. Select **Start recording**, speak, then select **Stop recording**. The page shows the transcript and plays the same words back.
-
-The browser streams microphone audio to Go over a WebSocket. Go sends it to Gemini Transcribe Live 1, passes the finalized transcript to Gemini 3.8 Flash-Lite TTS, and returns a WAV reply. Both Gemini calls run entirely on the server. Each turn is limited to 20 seconds of microphone audio. This app does not save recordings or transcripts.
-
-Microphone access requires localhost or HTTPS. For local testing with a Gemini API key, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
-
-## Home Assistant light events proof of concept
+## Home Assistant
 
 In Home Assistant, open your profile’s **Security** tab and create a **Long-lived access token**. Use an account that can read your light entities. [Home Assistant token documentation](https://contributors.home-assistant.io/core/internals/auth-api/#long-lived-access-tokens)
 
@@ -47,9 +33,9 @@ HOME_ASSISTANT_URL=http://homeassistant.local:8123
 HOME_ASSISTANT_TOKEN=your_long_lived_access_token
 ```
 
-Run `make run`, open [localhost:8080/light-events](http://localhost:8080/light-events), and select **Start stream**. Select **Toggle office desk light** to control `light.office_desk_light`. With the stream running, Home Assistant’s reported state change appears in the event list. The token needs permission to control that entity. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the page and event stream on your machine.
+Run `make run`. The dashboard shows whether the server is connected to Home Assistant. The token needs permission to control the entities your tasks use.
 
-Go keeps one connection to Home Assistant’s `/api/websocket` for the whole server. It authenticates, subscribes to `state_changed`, loads current states into a cache, and reconnects with backoff. The page receives only changes for `light.*` entities. It shows the latest 50 events received while connected. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
+Go keeps one connection to Home Assistant’s `/api/websocket` for the whole server. It authenticates, subscribes to `state_changed`, loads current states into a cache, and reconnects with backoff. Tasks and the Agent read entity states from this cache. [Home Assistant WebSocket API](https://contributors.home-assistant.io/core/internals/websocket-api/#subscribe-to-events)
 
 ## Agent proof of concept
 
@@ -69,6 +55,20 @@ PRIVATE_MCP_TOKEN=your_optional_mcp_token_here
 ```
 
 The browser talks to Go. Go calls the OpenAI Responses API, discovers and invokes tools on configured MCP servers, and passes text or structured results back to the model. OpenAI requests use `store: false` and Go replays the session context for each turn. For local testing, set `APP_SERVER_HOST=127.0.0.1` to keep the agent endpoints on your machine.
+
+## Talking to the Agent
+
+The Agent page has a **Text** and a **Voice** mode. Voice needs a Gemini API key for speech, as well as the Agent's OpenAI key above, in the server's `.env` file.
+
+```dotenv
+GEMINI_API_KEY=your_api_key_here
+```
+
+Start or restart the server, open [localhost:8080/agent](http://localhost:8080/agent), start a session, switch to **Voice**, select **Start talking**, and allow microphone access. Speak naturally. When you pause for about a second, the page sends what you said to the Agent, which answers in a sentence or two and reads the answer aloud, then listens again. Select **Interrupt** to stop an answer, or **End** to stop listening. Typed and spoken messages share one session, and spoken ones are marked with a microphone, so you can switch modes mid-conversation.
+
+The browser detects speech and pauses, and streams each utterance to Go over one WebSocket for the whole conversation. Go sends the audio to Gemini Transcribe Live 1, passes the transcript to the Agent with an instruction to answer briefly for speech, and reads the answer with Gemini 3.8 Flash-Lite TTS. Each utterance is limited to 30 seconds, and listening stops after 3 minutes of quiet or 30 minutes in all. This app does not save recordings. Transcripts live only in the Agent session, in memory.
+
+Microphone access requires localhost or HTTPS. Use headphones in a noisy room, or the answer's echo can be heard as speech. For local testing, use `APP_SERVER_HOST=127.0.0.1` to keep the voice endpoint on the local machine.
 
 ## Tasks
 

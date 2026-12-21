@@ -1,4 +1,5 @@
 const outputRate = 16000
+// 100 ms frames: the page measures loudness per frame to find pauses.
 const frameSamples = outputRate / 10
 
 class VoiceCapture extends AudioWorkletProcessor {
@@ -8,22 +9,10 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.length = 0
     this.weight = 0
     this.sum = 0
-    this.stopped = false
-
-    this.port.onmessage = ({ data }) => {
-      if (data === 'flush') {
-        this.stopped = true
-        this.sendFrame()
-        this.port.postMessage('flushed')
-      }
-    }
   }
 
   sendFrame() {
-    if (this.length === 0) return
-    const buffer = this.length === frameSamples
-      ? this.frame.buffer
-      : this.frame.buffer.slice(0, this.length * 2)
+    const buffer = this.frame.buffer
     this.port.postMessage(buffer, [buffer])
     this.frame = new DataView(new ArrayBuffer(frameSamples * 2))
     this.length = 0
@@ -31,7 +20,7 @@ class VoiceCapture extends AudioWorkletProcessor {
 
   process(inputs) {
     const samples = inputs[0]?.[0]
-    if (this.stopped || !samples) return true
+    if (!samples) return true
 
     // Average each output sample's share of the input, including at 44.1 kHz.
     for (const sample of samples) {

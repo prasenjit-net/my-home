@@ -1,52 +1,31 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Bot, CircleCheck, CircleX, LoaderCircle, Plus, Square } from 'lucide-react'
+import { ArrowUp, Bot, Keyboard, LoaderCircle, Mic, Plus, Square } from 'lucide-react'
+import ChatMessage from '../components/ChatMessage'
 import SectionHeader from '../components/SectionHeader'
-import { agentApi, type AgentMessage } from '../services/agent'
+import VoiceControls from '../components/VoiceControls'
+import { useVoiceConversation } from '../hooks/useVoiceConversation'
+import { agentApi, agentSessionQueryKey, agentSessionStorageKey as storageKey } from '../services/agent'
+import { voiceApi } from '../services/voice'
 
-const storageKey = 'my-home-agent-session'
-const sessionKey = (id: string | null) => ['agent', 'session', id] as const
+const sessionKey = agentSessionQueryKey
+const modeKey = 'my-home-agent-mode'
+type Mode = 'text' | 'voice'
 
-const primaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
-const secondaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
-
-function ChatMessage({ message }: { message: AgentMessage }) {
-  const isUser = message.role === 'user'
-  return (
-    <li className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-      <article className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[85%] ${isUser ? 'bg-primary-700 text-white' : 'bg-gray-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'}`}>
-        <h3 className="text-xs font-semibold">{isUser ? 'You' : 'Agent'}</h3>
-        <p className="mt-1 whitespace-pre-wrap break-words">{message.text}</p>
-        {message.tools && message.tools.length > 0 && (
-          <details className="mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
-            <summary className="cursor-pointer text-xs font-semibold">Tools used ({message.tools.length})</summary>
-            <ul className="mt-2 space-y-1.5 text-xs">
-              {message.tools.map((call, index) => (
-                <li key={index} className="flex flex-wrap items-center gap-2">
-                  {call.ok ? <CircleCheck aria-label="Succeeded" className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" /> : <CircleX aria-label="Failed" className="h-3.5 w-3.5 text-red-700 dark:text-red-300" />}
-                  <code className="break-all">{call.name}</code>
-                  <span className="text-slate-600 dark:text-slate-300">{call.source}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        {message.notices?.map((notice) => (
-          <p key={notice} className="mt-2 text-xs text-amber-800 dark:text-amber-300">{notice}</p>
-        ))}
-      </article>
-    </li>
-  )
-}
+const primaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
+const modeButton = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600'
+const secondaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
 
 export default function AgentPage() {
   const cache = useQueryClient()
   const [id, setID] = useState(() => sessionStorage.getItem(storageKey))
   const [draft, setDraft] = useState('')
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(modeKey) === 'voice' ? 'voice' : 'text'))
   const form = useRef<HTMLFormElement>(null)
   const transcriptEnd = useRef<HTMLDivElement>(null)
 
   const setup = useQuery({ queryKey: ['agent', 'status'], queryFn: agentApi.status, retry: false })
+  const voiceStatus = useQuery({ queryKey: ['voice', 'status'], queryFn: voiceApi.status, retry: false })
   const session = useQuery({
     queryKey: sessionKey(id),
     queryFn: () => agentApi.get(id!),
@@ -91,10 +70,18 @@ export default function AgentPage() {
   const sendError = send.variables?.id === id ? send.error?.message : undefined
   const messages = session.data?.messages
   const error = (create.error ?? close.error ?? session.error)?.message
+  const voice = useVoiceConversation(active ? id : null, voiceStatus.data)
 
   useEffect(() => {
     transcriptEnd.current?.scrollIntoView({ block: 'end' })
-  }, [messages?.length, sending])
+  }, [messages?.length, sending, voice.heard])
+
+  const switchMode = (next: Mode) => {
+    if (next === mode) return
+    if (next === 'text') voice.end()
+    localStorage.setItem(modeKey, next)
+    setMode(next)
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -107,7 +94,7 @@ export default function AgentPage() {
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-6 sm:px-8 sm:py-8">
       <SectionHeader
         title="Agent"
-        description="Chat with OpenAI, create and manage home automation tasks, and use tools from configured MCP servers."
+        description="Type or talk to the agent: ask questions, create and manage home automation tasks, and use tools from configured MCP servers."
         action={
           id && !expired
             ? <button type="button" className={secondaryButton} disabled={close.isPending} onClick={() => close.mutate(id)}><Square aria-hidden="true" className="h-4 w-4" /> Close session</button>
@@ -146,19 +133,37 @@ export default function AgentPage() {
         <div tabIndex={0} aria-label="Chat history" className="min-h-48 max-h-[55vh] overflow-y-auto overscroll-contain px-5 py-5">
           {messages?.length === 0 || !active ? (
             <p className="text-sm text-gray-600 dark:text-slate-400">
-              {active ? 'Send a message to begin.' : expired ? 'This session expired or was closed. Start a new session to continue.' : id && session.isPending ? 'Loading conversation…' : 'Create a session to start chatting.'}
+              {active ? (mode === 'voice' ? 'Start talking to begin. Try “Is the office desk light on?”' : 'Send a message to begin.') : expired ? 'This session expired or was closed. Start a new session to continue.' : id && session.isPending ? 'Loading conversation…' : 'Create a session to start chatting.'}
             </p>
           ) : null}
           <ol className="space-y-4">
             {messages?.map((message, index) => <ChatMessage key={index} message={message} />)}
             {sending && send.variables && <ChatMessage message={{ role: 'user', text: send.variables.message }} />}
+            {voice.heard !== null && <ChatMessage message={{ role: 'user', text: voice.heard, spoken: true }} />}
           </ol>
-          {sending && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-gray-600 dark:text-slate-400"><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> Agent is working…</p>}
+          {(sending || (voice.heard !== null && voice.phase === 'thinking')) && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-gray-600 dark:text-slate-400"><LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> Agent is working…</p>}
           <div ref={transcriptEnd} />
         </div>
 
         {active && (
-          <form ref={form} onSubmit={submit} className="border-t border-gray-200 px-5 py-4 dark:border-slate-800">
+          <div className="border-t border-gray-200 px-5 py-4 dark:border-slate-800">
+            <div role="group" aria-label="Conversation mode" className="mb-3 inline-flex rounded-xl border border-gray-200 bg-gray-50 p-0.5 dark:border-slate-700 dark:bg-slate-950">
+              {([['text', Keyboard, 'Text'], ['voice', Mic, 'Voice']] as const).map(([value, Icon, text]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => switchMode(value)}
+                  className={`${modeButton} ${mode === value ? 'bg-white text-primary-700 shadow-sm dark:bg-slate-800 dark:text-primary-200' : 'text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'}`}
+                >
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {text}
+                </button>
+              ))}
+            </div>
+            {mode === 'voice' ? (
+              <VoiceControls voice={voice} status={voiceStatus.data} statusError={voiceStatus.isError ? 'The voice server is unavailable.' : undefined} canStart={!sending && !close.isPending} />
+            ) : (
+          <form ref={form} onSubmit={submit}>
             <label htmlFor="agent-message" className="sr-only">Message</label>
             <div className="flex items-end gap-3">
               <textarea
@@ -183,6 +188,8 @@ export default function AgentPage() {
             </div>
             {sendError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sendError}</p>}
           </form>
+            )}
+          </div>
         )}
       </section>
     </div>

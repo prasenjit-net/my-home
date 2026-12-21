@@ -1,3 +1,6 @@
+// Package voice runs spoken conversations with the agent: the browser
+// detects when the user starts and stops speaking, Gemini transcribes each
+// utterance, the agent answers it, and Gemini reads the answer back.
 package voice
 
 import (
@@ -11,12 +14,28 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/prasenjit-net/my-home/internal/agent"
 )
 
-const maxRecordingSeconds = 20
+const (
+	maxUtteranceSeconds = 30
+	// The browser ends an utterance after this much silence.
+	silenceMilliseconds = 1100
+	idleTimeout         = 3 * time.Minute
+	maxConversation     = 30 * time.Minute
+)
+
+// Agent answers spoken messages in an agent session.
+type Agent interface {
+	SetupError() string
+	HasSession(owner, id string) bool
+	Reply(ctx context.Context, owner, id, text string) (agent.Message, error)
+}
 
 type Handler struct {
 	apiKey string
+	agent  Agent
 	logger *slog.Logger
 
 	liveURL string
@@ -29,9 +48,10 @@ type browserEvent struct {
 	Text string `json:"text,omitempty"`
 }
 
-func New(apiKey string, logger *slog.Logger) *Handler {
+func New(apiKey string, assistant Agent, logger *slog.Logger) *Handler {
 	return &Handler{
 		apiKey:  strings.TrimSpace(apiKey),
+		agent:   assistant,
 		logger:  logger,
 		liveURL: liveEndpoint,
 		ttsURL:  ttsEndpoint,
@@ -41,18 +61,39 @@ func New(apiKey string, logger *slog.Logger) *Handler {
 	}
 }
 
-func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(struct {
-		Configured          bool `json:"configured"`
-		MaxRecordingSeconds int  `json:"maxRecordingSeconds"`
-	}{h.apiKey != "", maxRecordingSeconds})
+func (h *Handler) setupError() string {
+	if h.apiKey == "" {
+		return "Set GEMINI_API_KEY in the server’s .env file and restart it."
+	}
+	if message := h.agent.SetupError(); message != "" {
+		return "The agent is not set up. " + message
+	}
+	return ""
 }
 
-func (h *Handler) Turn(w http.ResponseWriter, r *http.Request) {
-	if h.apiKey == "" {
-		http.Error(w, "Set GEMINI_API_KEY on the server to enable voice.", http.StatusServiceUnavailable)
+func (h *Handler) Status(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	problem := h.setupError()
+	_ = json.NewEncoder(w).Encode(struct {
+		Configured          bool   `json:"configured"`
+		Error               string `json:"error,omitempty"`
+		MaxUtteranceSeconds int    `json:"maxUtteranceSeconds"`
+		SilenceMilliseconds int    `json:"silenceMilliseconds"`
+		IdleSeconds         int    `json:"idleSeconds"`
+	}{problem == "", problem, maxUtteranceSeconds, silenceMilliseconds, int(idleTimeout / time.Second)})
+}
+
+// Conversation upgrades to a WebSocket that carries a whole spoken
+// conversation in the agent session named by the session query parameter.
+func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
+	if problem := h.setupError(); problem != "" {
+		http.Error(w, problem, http.StatusServiceUnavailable)
+		return
+	}
+	owner, session := agent.ReadOwner(r), r.URL.Query().Get("session")
+	if !h.agent.HasSession(owner, session) {
+		http.Error(w, "Start an agent session before talking to it.", http.StatusNotFound)
 		return
 	}
 
@@ -61,79 +102,26 @@ func (h *Handler) Turn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer browser.CloseNow()
-	browser.SetReadLimit(4096)
+	browser.SetReadLimit(64 << 10)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), maxConversation)
 	defer cancel()
+	c := &conversation{Handler: h, browser: browser, owner: owner, session: session}
+	err = c.run(ctx)
 
-	if err := h.runTurn(ctx, browser); err != nil {
-		if websocket.CloseStatus(err) == websocket.StatusNormalClosure || errors.Is(err, context.Canceled) {
-			return
-		}
-		h.logger.Warn("voice turn failed", "error", err)
-		message := "The voice turn failed. Check the server logs or try again."
-		switch {
-		case errors.Is(err, errNoSpeech):
-			message = "No speech was detected. Try another recording."
-		case errors.Is(err, context.DeadlineExceeded):
-			message = "The voice turn timed out. Try another recording."
-		case errors.Is(err, errAudioLimit):
-			message = "The recording exceeded the time limit. Try a shorter recording."
-		}
-		writeCtx, stop := context.WithTimeout(r.Context(), time.Second)
+	ending := ""
+	switch {
+	case err == nil, websocket.CloseStatus(err) != -1, errors.Is(err, context.Canceled):
+	case errors.Is(err, context.DeadlineExceeded):
+		ending = "The conversation reached its 30-minute limit. Start it again to keep talking."
+	default:
+		h.logger.Warn("voice conversation failed", "error", err)
+		ending = "The voice conversation stopped unexpectedly. Check the server logs or start it again."
+	}
+	if ending != "" {
+		writeCtx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
 		defer stop()
-		_ = wsjson.Write(writeCtx, browser, browserEvent{Type: "error", Text: message})
+		_ = wsjson.Write(writeCtx, browser, browserEvent{Type: "closed", Text: ending})
 	}
-
 	_ = browser.Close(websocket.StatusNormalClosure, "")
-}
-
-func (h *Handler) runTurn(ctx context.Context, browser *websocket.Conn) error {
-	live, err := h.openTranscription(ctx)
-	if err != nil {
-		return err
-	}
-	defer live.CloseNow()
-
-	if err := sendLiveInput(ctx, live, liveInput{ActivityStart: &struct{}{}}); err != nil {
-		return err
-	}
-	if err := wsjson.Write(ctx, browser, browserEvent{Type: "ready"}); err != nil {
-		return err
-	}
-
-	// Gemini can stream transcript updates while the browser is still sending audio.
-	type transcription struct {
-		text string
-		err  error
-	}
-	done := make(chan transcription, 1)
-	go func() {
-		text, err := relayTranscript(ctx, live, browser)
-		done <- transcription{text: text, err: err}
-	}()
-	if err := streamAudio(ctx, browser, live); err != nil {
-		return err
-	}
-
-	playbackCtx := browser.CloseRead(ctx)
-	var transcript transcription
-	select {
-	case transcript = <-done:
-		if transcript.err != nil {
-			return transcript.err
-		}
-	case <-playbackCtx.Done():
-		return playbackCtx.Err()
-	}
-	_ = live.CloseNow()
-
-	audio, err := h.speak(playbackCtx, transcript.text)
-	if err != nil {
-		return err
-	}
-	if err := wsjson.Write(playbackCtx, browser, browserEvent{Type: "reply", Text: transcript.text}); err != nil {
-		return err
-	}
-	return browser.Write(playbackCtx, websocket.MessageBinary, audio)
 }

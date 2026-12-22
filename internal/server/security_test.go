@@ -82,6 +82,28 @@ func TestHandlerRefusesUnknownHosts(t *testing.T) {
 	}
 }
 
+func TestIngressPassesTheHostCheck(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "sup")
+	t.Setenv("MY_HOME_INGRESS_PROXIES", "")
+	handler := testAppHandler(t, fstest.MapFS{"ui/dist/index.html": {Data: []byte("<!doctype html>")}})
+	get := func(remote string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		// Home Assistant's remote address, as the companion app uses it.
+		req.Host = "abcdef.ui.nabu.casa"
+		req.RemoteAddr = remote
+		req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abcdEFGH_1234-xyz")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res.Code
+	}
+	if code := get("172.30.32.2:4000"); code != http.StatusOK {
+		t.Errorf("through ingress = %d, want %d", code, http.StatusOK)
+	}
+	if code := get("192.168.1.9:4000"); code != http.StatusMisdirectedRequest {
+		t.Errorf("a forged ingress header from elsewhere = %d, want %d", code, http.StatusMisdirectedRequest)
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	resolver, err := newClientIP(config.ServerConfig{
 		ClientIPHeader: "cf-connecting-ip", TrustedProxies: []string{"172.30.0.0/24", "127.0.0.1"},

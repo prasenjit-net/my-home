@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import AccountSettings from '../auth/AccountSettings'
+import { useAuth } from '../auth/context'
+import AppSettingsForm from '../settings/AppSettingsForm'
 import SectionHeader from '../components/SectionHeader'
 import { metaApi } from '../services/api'
 
 export default function SettingsPage() {
+  const { user } = useAuth()
   const metaQuery = useQuery({ queryKey: ['meta'], queryFn: metaApi.get })
 
   const meta = metaQuery.data
@@ -12,10 +15,17 @@ export default function SettingsPage() {
     <div className="space-y-8 p-8">
       <SectionHeader
         title="Settings"
-        description="Your account, the active configuration, and build information."
+        description="Your account, my-home's configuration, and build information."
       />
 
       <AccountSettings />
+
+      {user.role === 'admin' && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-slate-100">Configuration</h2>
+          <AppSettingsForm />
+        </div>
+      )}
 
       {metaQuery.isLoading && <div className="text-sm text-gray-500 dark:text-slate-400">Loading application metadata…</div>}
       {!metaQuery.isLoading && !meta && <div className="text-sm text-red-600 dark:text-red-300">Failed to load application metadata.</div>}

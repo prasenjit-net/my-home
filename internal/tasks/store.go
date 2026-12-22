@@ -93,6 +93,17 @@ func (s *Store) Close() error {
 // checked before commit.
 func migrate(ctx context.Context, db *sql.DB) error { return migrateTo(ctx, db, 0) }
 
+// DatabaseVersion is the task database schema version this binary migrates to.
+func DatabaseVersion() int {
+	files, _ := migrations.ReadDir("migrations")
+	return len(files)
+}
+
+// MigrateTo applies the task migrations to db up to version target, or all
+// of them when target is 0. Restoring a backup builds its database at the
+// backup's version, loads it, and then migrates it the rest of the way.
+func MigrateTo(ctx context.Context, db *sql.DB, target int) error { return migrateTo(ctx, db, target) }
+
 // migrateTo applies migrations up to version target, or all of them when
 // target is 0. Tests use a target to build databases of an older version.
 func migrateTo(ctx context.Context, db *sql.DB, target int) error {

@@ -71,6 +71,18 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	if got := serve(httptest.NewRequest(http.MethodGet, "/users/", nil)); got != http.StatusUnauthorized {
 		t.Errorf("GET /users without a session = %d, want 401", got)
 	}
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/admin/backup", nil),
+		httptest.NewRequest(http.MethodPost, "/admin/restore", strings.NewReader(`{}`)),
+		httptest.NewRequest(http.MethodPost, "/admin/restore/token", strings.NewReader(`{}`)),
+	} {
+		if got := serve(signIn(r)); got != http.StatusForbidden {
+			t.Errorf("%s %s as a user = %d, want 403", r.Method, r.URL.Path, got)
+		}
+	}
+	if got := serve(httptest.NewRequest(http.MethodGet, "/admin/backup", nil)); got != http.StatusUnauthorized {
+		t.Errorf("GET /admin/backup without a session = %d, want 401", got)
+	}
 	if got := serve(httptest.NewRequest(http.MethodGet, "/dashboards/manifest?slug=kitchen", nil)); got != http.StatusOK {
 		t.Errorf("the manifest needs no session, got %d", got)
 	}
@@ -80,6 +92,12 @@ func TestAPIRequiresSignIn(t *testing.T) {
 	forged.Header.Set("Sec-Fetch-Site", "cross-site")
 	if got := serve(forged); got != http.StatusForbidden {
 		t.Errorf("cross-site sign-in = %d, want 403", got)
+	}
+	forgedRestore := signIn(httptest.NewRequest(http.MethodPost, "/admin/restore", strings.NewReader(`{}`)))
+	forgedRestore.Header.Set("Content-Type", "application/json")
+	forgedRestore.Header.Set("Sec-Fetch-Site", "cross-site")
+	if got := serve(forgedRestore); got != http.StatusForbidden {
+		t.Errorf("cross-site restore = %d, want 403", got)
 	}
 
 	if got := serve(signIn(httptest.NewRequest(http.MethodPost, "/auth/logout", nil))); got != http.StatusNoContent {

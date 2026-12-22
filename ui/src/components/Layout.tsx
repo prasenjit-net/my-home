@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, Users, X } from 'lucide-react'
+import { BookOpen, DatabaseBackup, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, Users, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
 import { useAuth } from '../auth/context'
@@ -14,6 +14,7 @@ const allNavItems = [
   { to: '/agent', label: 'Agent', icon: MessageSquare, adminOnly: false },
   { to: '/tasks', label: 'Tasks', icon: ListChecks, adminOnly: false },
   { to: '/users', label: 'People', icon: Users, adminOnly: true },
+  { to: '/backup', label: 'Backup', icon: DatabaseBackup, adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings, adminOnly: false },
 ]
 

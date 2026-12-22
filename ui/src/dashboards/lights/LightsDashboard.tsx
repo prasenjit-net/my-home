@@ -3,6 +3,7 @@ import { Sunrise, Sunset, UserX } from 'lucide-react'
 import DashboardShell from '../../home/components/DashboardShell'
 import { useEntities, useEntity } from '../../home/hooks'
 import { Header } from '../scene/Header'
+import { SceneSwitcher } from '../scene/Switcher'
 import { useLayout } from '../scene/layout'
 import { skyColours, smoothstep } from '../scene/sky'
 import { SkyBackdrop, SkyWeather } from '../scene/SkyLayers'
@@ -161,7 +162,8 @@ export default function LightsDashboard() {
 
   return (
     <DashboardShell className="lights-dash">
-      <div className="lights" data-bright={outdoors.bright} data-layout={layout} data-panel={panel ? 'open' : 'closed'}>
+      <div className="lights scene-with-switcher" data-bright={outdoors.bright} data-layout={layout} data-panel={panel ? 'open' : 'closed'}>
+        <SceneSwitcher current="lights" />
         <div className="lights-sky" aria-hidden>
           <SkyBackdrop sun={outdoors.sun} conditions={conditions} wind={outdoors.wind} now={now} reducedMotion={reducedMotion} />
         </div>

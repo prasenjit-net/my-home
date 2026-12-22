@@ -84,6 +84,7 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 	r.Get("/home/entities/{entity_id}/picture", media.Picture)
 	r.Get("/home/entities/{entity_id}/history", media.History)
 	r.Get("/home/entities/{entity_id}/forecast", media.Forecast)
+	r.Get("/home/activity", media.Activity)
 	agentHandler := agent.New(agent.Options{
 		Provider: cfg.Agent.Provider, Model: cfg.Agent.Model, MCPServers: os.Getenv("AGENT_MCP_SERVERS"),
 		AppName: cfg.App.Name, Version: build.Version, Tasks: deps.Tasks, Logger: logger,
@@ -104,7 +105,7 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/users", "/api/admin/backup", "/api/admin/restore", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/home/activity", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/users", "/api/admin/backup", "/api/admin/restore", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

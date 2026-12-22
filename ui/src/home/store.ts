@@ -1,4 +1,5 @@
 import { API_BASE, handleResponse } from '../services/api'
+import type { ActivityChange } from './activity'
 import type { ForecastEntry, ForecastKind } from './media'
 import type {
   Entity,
@@ -61,6 +62,8 @@ export class HomeStore {
   demoHistory?: (entityId: string, hours: number) => [number, number][]
   /** Replaces the server's weather forecasts for demo pages. */
   demoForecast?: (entityId: string, kind: ForecastKind) => ForecastEntry[]
+  /** Replaces the server's activity for demo pages. */
+  demoActivity?: (entityIds: string[], hours: number) => ActivityChange[]
 
   // Entities
 

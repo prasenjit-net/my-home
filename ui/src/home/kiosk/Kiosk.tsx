@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { MoonStar, X } from 'lucide-react'
-import { defaultKioskOptions, lastOccurrence, withinTimes, type KioskOptions } from './options'
+import { defaultKioskOptions, lastOccurrence, onWakeScreen, withinTimes, type KioskOptions } from './options'
 import { useWakeLock, wakeLockSupport } from './useWakeLock'
 
 /** How often the kiosk checks the time and how long the page has been idle. */
@@ -94,6 +94,16 @@ export default function Kiosk({ options, children }: KioskProps) {
     }, TICK_MS)
     return () => clearInterval(timer)
   }, [returnToTopAfterSeconds, dailyReloadAt])
+
+  // The page can wake the screen itself, for the doorbell.
+  useEffect(
+    () =>
+      onWakeScreen(() => {
+        setAwakeUntil(Date.now() + WAKE_MS)
+        setNow(new Date())
+      }),
+    [],
+  )
 
   useEffect(() => {
     if (!pixelShift) return

@@ -54,6 +54,8 @@ type Server struct {
 type HistoryState struct {
 	State string
 	At    time.Time
+	// Attributes, when set, come back with the state.
+	Attributes map[string]any
 }
 
 // Picture is the body the fake serves for every camera_proxy request.
@@ -494,14 +496,23 @@ func (s *Server) historyPeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.historyQueries = append(s.historyQueries, r.URL.RawQuery)
-	states := s.history[r.URL.Query().Get("filter_entity_id")]
-	s.mu.Unlock()
-	series := []map[string]string{}
-	for _, state := range states {
-		series = append(series, map[string]string{"state": state.State, "last_changed": state.At.Format(time.RFC3339Nano)})
+	// One series for each entity in filter_entity_id, as Home Assistant
+	// answers a comma-separated list.
+	all := [][]map[string]any{}
+	for id := range strings.SplitSeq(r.URL.Query().Get("filter_entity_id"), ",") {
+		series := []map[string]any{}
+		for _, state := range s.history[id] {
+			entry := map[string]any{"entity_id": id, "state": state.State, "last_changed": state.At.Format(time.RFC3339Nano)}
+			if state.Attributes != nil {
+				entry["attributes"] = state.Attributes
+			}
+			series = append(series, entry)
+		}
+		all = append(all, series)
 	}
+	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode([][]map[string]string{series})
+	_ = json.NewEncoder(w).Encode(all)
 }
 
 // SetTokenAdmin sets whether auth/current_user reports the token's user as an

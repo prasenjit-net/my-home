@@ -4,7 +4,7 @@
 
 # Distroless has no shell, so make the data directory here. It runs on the
 # build machine's platform, so no emulation is needed for arm64.
-FROM --platform=$BUILDPLATFORM busybox:1.37 AS data
+FROM --platform=$BUILDPLATFORM busybox:1.38 AS data
 RUN mkdir /data
 
 FROM gcr.io/distroless/static-debian13:nonroot

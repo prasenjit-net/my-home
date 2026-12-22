@@ -43,6 +43,24 @@ export function startDemo(store: HomeStore, states: HassState[]) {
 
   // A forecast around the weather entity's temperature: a daily swing, the
   // same each time.
+  // Activity from each entity's demo_activity attribute: a list of
+  // { minutes (ago), state, event_type }.
+  store.demoActivity = (ids, hours) => {
+    const end = Date.now()
+    return ids
+      .flatMap((id) => {
+        const made = store.getEntity(id)?.attributes.demo_activity
+        if (!Array.isArray(made)) return []
+        return made.flatMap((entry: { minutes?: unknown; state?: unknown; event_type?: unknown }) => {
+          const minutes = num(entry.minutes, -1)
+          if (minutes < 0 || minutes > hours * 60) return []
+          const at = new Date(end - minutes * 60000).toISOString()
+          return [{ entity_id: id, state: typeof entry.state === 'string' ? entry.state : at, at, ...(typeof entry.event_type === 'string' ? { event_type: entry.event_type } : {}) }]
+        })
+      })
+      .sort((a, b) => b.at.localeCompare(a.at))
+  }
+
   store.demoForecast = (id, kind) => {
     const weather = store.getEntity(id)
     const base = num(weather?.attributes.temperature, 8)
@@ -114,6 +132,7 @@ export function startDemo(store: HomeStore, states: HassState[]) {
     store.serviceHandler = undefined
     store.demoHistory = undefined
     store.demoForecast = undefined
+    store.demoActivity = undefined
     for (const timer of timers) {
       clearTimeout(timer)
     }

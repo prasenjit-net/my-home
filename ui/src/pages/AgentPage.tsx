@@ -12,9 +12,9 @@ const sessionKey = agentSessionQueryKey
 const modeKey = 'my-home-agent-mode'
 type Mode = 'text' | 'voice'
 
-const primaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
-const modeButton = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600'
-const secondaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
+const primaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
+const modeButton = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600'
+const secondaryButton = 'inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
 
 export default function AgentPage() {
   const cache = useQueryClient()
@@ -110,7 +110,7 @@ export default function AgentPage() {
         </div>
       )}
 
-      <section aria-label="Agent conversation" className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <section aria-label="Agent conversation" className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-primary-50 p-2.5 text-primary-700 dark:bg-primary-900/40 dark:text-primary-200"><Bot aria-hidden="true" className="h-5 w-5" /></div>
@@ -154,7 +154,7 @@ export default function AgentPage() {
                   type="button"
                   aria-pressed={mode === value}
                   onClick={() => switchMode(value)}
-                  className={`${modeButton} ${mode === value ? 'bg-white text-primary-700 shadow-sm dark:bg-slate-800 dark:text-primary-200' : 'text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'}`}
+                  className={`${modeButton} ${mode === value ? 'bg-white text-primary-700 shadow-xs dark:bg-slate-800 dark:text-primary-200' : 'text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'}`}
                 >
                   <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {text}
                 </button>

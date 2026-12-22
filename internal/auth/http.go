@@ -155,6 +155,10 @@ func (h *Handler) setCookie(w http.ResponseWriter, r *http.Request, token string
 	})
 }
 
+// ClearCookies removes the session cookie, for a response that ends the
+// session in some other way, such as a restore.
+func ClearCookies(w http.ResponseWriter, r *http.Request) { clearCookies(w, r) }
+
 func clearCookies(w http.ResponseWriter, r *http.Request) {
 	path := "/"
 	if in, ok := addon.IngressFrom(r.Context()); ok {

@@ -36,7 +36,7 @@ export default function CameraTile({ entity: id, name, refreshSeconds = 10, span
         type="button"
         onClick={() => setEnlarged(true)}
         disabled={!picture}
-        className="tile-press group relative block h-full min-h-[12rem] w-full flex-1 overflow-hidden rounded-[1.5rem] bg-black/40 text-left"
+        className="tile-press group relative block h-full min-h-48 w-full flex-1 overflow-hidden rounded-3xl bg-black/40 text-left"
         aria-label={`Watch ${label} large`}
       >
         {shown ? (
@@ -46,7 +46,7 @@ export default function CameraTile({ entity: id, name, refreshSeconds = 10, span
             {unavailable || failed ? <VideoOff className="h-8 w-8" aria-hidden /> : <span className="h-8 w-8 animate-pulse rounded-full bg-white/10" />}
           </div>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-4 pb-3 pt-10">
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-linear-to-t from-black/80 via-black/30 to-transparent px-4 pb-3 pt-10">
           <div className="min-w-0">
             <p className="truncate font-semibold text-white">{label}</p>
             <p className="text-xs text-slate-300">
@@ -74,7 +74,7 @@ function Enlarged({ id, picture, label, onClose }: { id: string; picture: string
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-[70] flex flex-col bg-black/95 p-4 sm:p-8">
+    <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-70 flex flex-col bg-black/95 p-4 sm:p-8">
       {/* A tap anywhere closes it: the picture and text let taps through to
           this backdrop. Escape closes it from the keyboard. */}
       <button type="button" tabIndex={-1} aria-hidden className="absolute inset-0 cursor-default" onClick={onClose} />

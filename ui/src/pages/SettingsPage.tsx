@@ -31,7 +31,7 @@ export default function SettingsPage() {
       {!metaQuery.isLoading && !meta && <div className="text-sm text-red-600 dark:text-red-300">Failed to load application metadata.</div>}
       {meta && (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Application</h2>
             <dl className="mt-4 space-y-3 text-sm">
               <div className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-slate-800">
@@ -53,7 +53,7 @@ export default function SettingsPage() {
             </dl>
           </section>
 
-          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-base font-semibold text-gray-900 dark:text-slate-100">Build Metadata</h2>
             <dl className="mt-4 space-y-3 text-sm">
               <div className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-slate-800">

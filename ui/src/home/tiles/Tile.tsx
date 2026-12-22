@@ -80,7 +80,7 @@ export default function Tile({
       style={accent ? ({ '--accent': accent } as CSSProperties) : undefined}
     >
       {backdrop && !unavailable && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 overflow-hidden rounded-b-[1.5rem] opacity-80" aria-hidden>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 overflow-hidden rounded-b-3xl opacity-80" aria-hidden>
           {backdrop}
         </div>
       )}

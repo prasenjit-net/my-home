@@ -39,7 +39,7 @@ export default function SceneButton({ entity: id, name, icon = Sparkles, accent 
   return (
     <Tile
       {...layout}
-      className={['min-h-[6.5rem]', className].filter(Boolean).join(' ')}
+      className={['min-h-26', className].filter(Boolean).join(' ')}
       name={nameOf(entity, id, name)}
       icon={done ? Check : icon}
       status={!entity ? 'Not in Home Assistant' : busy ? 'Starting…' : done ? 'Done' : (description ?? 'Tap to start')}

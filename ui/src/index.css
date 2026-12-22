@@ -1,93 +1,42 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-:root {
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-  color-scheme: light dark;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+@custom-variant dark (&:is(.dark *));
 
-html,
-body,
-#root {
-  min-height: 100%;
-}
+@theme {
+  --font-display:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    sans-serif;
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background: #f8fafc;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-.dark ::-webkit-scrollbar-track {
-  background: #0f172a;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
-}
-
-.code-chip {
-  @apply rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+  --color-primary-50: #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-200: #bfdbfe;
+  --color-primary-300: #93c5fd;
+  --color-primary-400: #60a5fa;
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
+  --color-primary-800: #1e40af;
+  --color-primary-900: #1e3a8a;
 }
 
 /*
- * Dashboards. A theme sets two glow colours for the background; a tile sets
- * --accent (an "r g b" triple) for the colour of its state. See
- * src/home/tiles/Tile.tsx.
- */
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
 
-.dash {
-  --dash-a: 79 70 229;
-  --dash-b: 14 165 233;
-  --dash-base: 7 10 20;
-  background-color: rgb(var(--dash-base));
-  background-image:
-    radial-gradient(1100px 640px at 0% -10%, rgb(var(--dash-a) / 0.32), transparent 62%),
-    radial-gradient(900px 560px at 105% 0%, rgb(var(--dash-b) / 0.22), transparent 60%),
-    radial-gradient(900px 700px at 50% 120%, rgb(var(--dash-a) / 0.14), transparent 65%);
-  background-attachment: fixed;
-  color: rgb(241 245 249);
-  -webkit-tap-highlight-color: transparent;
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
 }
 
-.dash-theme-night { --dash-a: 79 70 229; --dash-b: 14 165 233; --dash-base: 7 10 20; }
-.dash-theme-warm { --dash-a: 234 88 12; --dash-b: 190 24 93; --dash-base: 16 9 8; }
-.dash-theme-forest { --dash-a: 5 150 105; --dash-b: 13 148 136; --dash-base: 5 14 12; }
-.dash-theme-dusk { --dash-a: 147 51 234; --dash-b: 236 72 153; --dash-base: 12 8 20; }
 
 /* In the components layer, so utilities on a tile, such as h-9, win. */
 @layer components {
@@ -181,6 +130,131 @@ body {
     opacity: 0.4;
     pointer-events: none;
   }
+}
+
+@layer utilities {
+  :root {
+    font-family:
+      Inter,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+    line-height: 1.5;
+    font-weight: 400;
+    color-scheme: light dark;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background: #f8fafc;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #f1f5f9;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+
+  .dark ::-webkit-scrollbar-track {
+    background: #0f172a;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+  }
+
+  .code-chip {
+    @apply rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+  }
+
+  /*
+ * Dashboards. A theme sets two glow colours for the background; a tile sets
+ * --accent (an "r g b" triple) for the colour of its state. See
+ * src/home/tiles/Tile.tsx.
+ */
+
+  .dash {
+    --dash-a: 79 70 229;
+    --dash-b: 14 165 233;
+    --dash-base: 7 10 20;
+    background-color: rgb(var(--dash-base));
+    background-image:
+      radial-gradient(
+        1100px 640px at 0% -10%,
+        rgb(var(--dash-a) / 0.32),
+        transparent 62%
+      ),
+      radial-gradient(
+        900px 560px at 105% 0%,
+        rgb(var(--dash-b) / 0.22),
+        transparent 60%
+      ),
+      radial-gradient(
+        900px 700px at 50% 120%,
+        rgb(var(--dash-a) / 0.14),
+        transparent 65%
+      );
+    background-attachment: fixed;
+    color: rgb(241 245 249);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dash-theme-night {
+    --dash-a: 79 70 229;
+    --dash-b: 14 165 233;
+    --dash-base: 7 10 20;
+  }
+  .dash-theme-warm {
+    --dash-a: 234 88 12;
+    --dash-b: 190 24 93;
+    --dash-base: 16 9 8;
+  }
+  .dash-theme-forest {
+    --dash-a: 5 150 105;
+    --dash-b: 13 148 136;
+    --dash-base: 5 14 12;
+  }
+  .dash-theme-dusk {
+    --dash-a: 147 51 234;
+    --dash-b: 236 72 153;
+    --dash-base: 12 8 20;
+  }
+
+  /* In the components layer, so utilities on a tile, such as h-9, win. */
 }
 
 .dash :focus-visible {

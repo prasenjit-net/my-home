@@ -64,12 +64,27 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB) error { return MigrateTo(ctx, db, 0) }
+
+// DatabaseVersion is the user database schema version this binary migrates to.
+func DatabaseVersion() int {
+	files, _ := migrations.ReadDir("migrations")
+	return len(files)
+}
+
+// MigrateTo applies the user migrations to db up to version target, or all
+// of them when target is 0. Restoring a backup builds its database at the
+// backup's version, loads it, and then migrates it the rest of the way.
+func MigrateTo(ctx context.Context, db *sql.DB, target int) error {
 	files, err := migrations.ReadDir("migrations")
 	if err != nil {
 		return err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name() < files[j].Name() })
+	latest := len(files)
+	if target > 0 && target < len(files) {
+		files = files[:target]
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -82,8 +97,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM auth_schema_migrations`).Scan(&version); err != nil {
 		return err
 	}
+	if version > latest {
+		return fmt.Errorf("user database version %d is newer than this binary (%d)", version, latest)
+	}
 	if version > len(files) {
-		return fmt.Errorf("user database version %d is newer than this binary (%d)", version, len(files))
+		return nil
 	}
 	for i, file := range files[version:] {
 		sqlText, err := migrations.ReadFile("migrations/" + file.Name())
@@ -186,9 +204,22 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 
 // CountActiveAdmins counts admins who are not disabled.
 func (s *Store) CountActiveAdmins(ctx context.Context) (int, error) {
+	return CountActiveAdmins(ctx, s.db)
+}
+
+// CountActiveAdmins counts the admins who are not disabled in db, which may
+// be a database other than the live one, such as a backup being restored.
+func CountActiveAdmins(ctx context.Context, db *sql.DB) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0`).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0`).Scan(&n)
 	return n, err
+}
+
+// HasOtherUsers reports whether db holds an account other than userID's.
+func HasOtherUsers(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	var found bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id <> ?)`, userID).Scan(&found)
+	return found, err
 }
 
 // SetPassword replaces a user's password hash and ends every session of

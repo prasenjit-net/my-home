@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, Users, X } from 'lucide-react'
+import { BookOpen, DatabaseBackup, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Monitor, Settings, Sun, UserRound, Users, X } from 'lucide-react'
 import clsx from 'clsx'
 import { LogoFull } from './Logo'
 import { useAuth } from '../auth/context'
@@ -14,6 +14,7 @@ const allNavItems = [
   { to: '/agent', label: 'Agent', icon: MessageSquare, adminOnly: false },
   { to: '/tasks', label: 'Tasks', icon: ListChecks, adminOnly: false },
   { to: '/users', label: 'People', icon: Users, adminOnly: true },
+  { to: '/backup', label: 'Backup', icon: DatabaseBackup, adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings, adminOnly: false },
 ]
 
@@ -152,7 +153,7 @@ export default function Layout() {
                   className={clsx(
                     'flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
                     themeMode === option.value
-                      ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                      ? 'bg-white text-gray-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
                       : 'text-gray-500 hover:text-gray-900 dark:text-slate-400 dark:hover:text-slate-100',
                   )}
                 >
@@ -210,7 +211,7 @@ export default function Layout() {
 
         <div
           className={clsx(
-            'fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-sm transition-opacity lg:hidden',
+            'fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-xs transition-opacity lg:hidden',
             isDrawerOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
           )}
           onClick={() => setIsDrawerOpen(false)}

@@ -186,22 +186,8 @@ func (s *Service) Logout(ctx context.Context, user User, sessionID string) error
 // ChangePassword replaces the signed-in user's password and ends their
 // other sessions.
 func (s *Service) ChangePassword(ctx context.Context, user User, sessionID, current, next string) error {
-	now := s.now()
-	key := "user:" + user.Username
-	if wait := s.userLimit.wait(key, now); wait > 0 {
-		return &RetryError{After: wait}
-	}
-	hash, err := s.store.PasswordHash(ctx, user.ID)
-	if err != nil {
+	if err := s.ConfirmPassword(ctx, user, current); err != nil {
 		return err
-	}
-	match, err := s.verify(ctx, hash, current)
-	if err != nil && ctx.Err() != nil {
-		return err
-	}
-	if !match {
-		s.userLimit.fail(key, now)
-		return ErrWrongPassword
 	}
 	if err := ValidatePassword(next); err != nil {
 		return err
@@ -213,10 +199,34 @@ func (s *Service) ChangePassword(ctx context.Context, user User, sessionID, curr
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetPassword(ctx, user.ID, newHash, false, sessionID, now); err != nil {
+	if err := s.store.SetPassword(ctx, user.ID, newHash, false, sessionID, s.now()); err != nil {
 		return err
 	}
 	s.logger.Info("password changed", "user", user.Username)
+	return nil
+}
+
+// ConfirmPassword checks the signed-in user's password before something
+// that cannot be undone, such as restoring a backup. Wrong passwords count
+// toward the same limit as failed sign-ins.
+func (s *Service) ConfirmPassword(ctx context.Context, user User, password string) error {
+	now := s.now()
+	key := "user:" + user.Username
+	if wait := s.userLimit.wait(key, now); wait > 0 {
+		return &RetryError{After: wait}
+	}
+	hash, err := s.store.PasswordHash(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	match, err := s.verify(ctx, hash, password)
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
+	if !match {
+		s.userLimit.fail(key, now)
+		return ErrWrongPassword
+	}
 	return nil
 }
 

@@ -83,7 +83,7 @@ function Weather({ id }: { id: string }) {
   const [label, Icon] = weather[entity.state] ?? [entity.state, Cloud]
   const temperature = numberAttr(entity, 'temperature')
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-white/[0.06] px-4 py-3 ring-1 ring-white/10">
+    <div className="flex items-center gap-3 rounded-2xl bg-white/6 px-4 py-3 ring-1 ring-white/10">
       <Icon className="h-8 w-8 text-amber-200" aria-hidden />
       <div>
         {temperature !== undefined && <p className="font-display text-2xl font-light leading-none tabular-nums">{formatNumber(temperature, 0)}°</p>}

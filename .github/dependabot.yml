@@ -1,5 +1,7 @@
 # Weekly pull requests for outdated dependencies. Security updates come as
-# soon as an advisory is published, whatever the schedule.
+# soon as an advisory is published, whatever the schedule. Minor and patch
+# updates come grouped; each major update comes in its own pull request,
+# since it may need changes of its own.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -9,6 +11,7 @@ updates:
     groups:
       go:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /ui
@@ -17,6 +20,7 @@ updates:
     groups:
       ui:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   # Actions are pinned to commit SHAs; this keeps the pins current.
   - package-ecosystem: github-actions
@@ -26,6 +30,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   # The distroless base image in Dockerfile.
   - package-ecosystem: docker

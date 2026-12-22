@@ -36,10 +36,12 @@ export default function GalleryDashboard() {
           {kiosk.enabled ? (
             <p className="text-sm text-slate-400">A pretend home: nothing here touches real devices.</p>
           ) : (
-            <Link to="/dashboards" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
-              <ArrowLeft className="h-4 w-4" aria-hidden />
-              Dashboards · a pretend home, nothing here touches real devices
-            </Link>
+            <div>
+              <Link to="/dashboards" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200">
+                <ArrowLeft className="h-4 w-4" aria-hidden />
+                Dashboards · a pretend home, nothing here touches real devices
+              </Link>
+            </div>
           )}
           <HeaderBar title="Living room" weather="weather.home" people={['person.alex', 'person.sam']} />
         </div>

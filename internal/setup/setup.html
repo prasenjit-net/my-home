@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my-home setup</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --fg:#14181f; --muted:#5d6675; --line:#d9dde4; --accent:#2457d6; --err:#c0272d; --ok:#17794a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1217; --card:#171b22; --fg:#e8ebf0; --muted:#98a1b0; --line:#2b323d; --accent:#6d9bff; --err:#ff7b80; --ok:#52d19a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  .lead { color:var(--muted); margin:0 0 24px; }
+  fieldset { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 20px 8px; margin:0 0 16px; }
+  legend { font-weight:600; padding:0 6px; }
+  label { display:flex; flex-direction:column; gap:4px; font-weight:500; margin:0 0 14px; }
+  label > input, label > select { margin-top:auto; }
+  .hint { display:block; font-weight:400; font-size:.85rem; color:var(--muted); }
+  input, select { width:100%; height:42px; margin-top:auto; padding:0 11px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; align-items:stretch; }
+  @media (max-width:520px) { .row { grid-template-columns:1fr; } }
+  .error { color:var(--err); font-size:.85rem; margin:2px 0 4px; }
+  .error:empty { display:none; }
+  select { appearance:none; -webkit-appearance:none; padding-right:34px; background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%); background-position:calc(100% - 18px) 18px,calc(100% - 13px) 18px; background-size:5px 5px; background-repeat:no-repeat; }
+  [aria-invalid="true"] { border-color:var(--err); }
+  details { margin:0 0 16px; } summary { cursor:pointer; color:var(--muted); margin:0 0 12px; }
+  button { font:inherit; font-weight:600; padding:11px 20px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  @media (prefers-color-scheme: dark) { button { color:#0b1020; } }
+  button:disabled { opacity:.6; cursor:wait; }
+  #banner { margin:0 0 16px; padding:10px 14px; border-radius:8px; border:1px solid var(--err); color:var(--err); display:none; }
+  #done { display:none; text-align:center; padding:48px 0; }
+  .code input { height:48px; font-family:ui-monospace,Menlo,monospace; font-size:1.2rem; letter-spacing:.12em; text-transform:uppercase; }
+</style>
+</head>
+<body>
+<main>
+  <form id="form" novalidate>
+    <h1>Set up my-home</h1>
+    <p class="lead">This is the first run: there is no configuration or database yet. Answer these and my-home will write its settings and start.</p>
+    <div id="banner" role="alert"></div>
+
+    <fieldset class="code">
+      <legend>Setup code</legend>
+      <label>Code shown in the terminal where my-home is running
+        <span class="hint">It proves you can reach the machine, so a stranger on the network cannot configure it.</span>
+        <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" required>
+        <span class="error" data-for="code"></span>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Admin account</legend>
+      <div class="row">
+        <label>Username <span class="error" data-for="adminUsername"></span><input name="adminUsername" autocomplete="username" required></label>
+        <label>Display name <input name="adminName" autocomplete="name"></label>
+      </div>
+      <div class="row">
+        <label>Password <span class="hint">At least 12 characters</span><span class="error" data-for="adminPassword"></span><input name="adminPassword" type="password" autocomplete="new-password" required></label>
+        <label>Same password again <span class="error" data-for="adminPassword2"></span><input name="adminPassword2" type="password" autocomplete="new-password" required></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>App</legend>
+      <label>Name <span class="error" data-for="name"></span><input name="name" required></label>
+      <label>Address people open my-home at <span class="hint">Notifications link to it, such as https://home.example.com</span>
+        <span class="error" data-for="url"></span><input name="url" inputmode="url" required></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Home Assistant <small>(optional)</small></legend>
+      <label>URL <span class="hint">Such as http://homeassistant.local:8123</span><span class="error" data-for="haURL"></span><input name="haURL" inputmode="url"></label>
+      <label>Long-lived access token <span class="hint">From your Home Assistant profile’s Security tab</span><span class="error" data-for="haToken"></span><input name="haToken" type="password" autocomplete="off"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Agent <small>(optional keys)</small></legend>
+      <div class="row">
+        <label>Model provider <span class="hint">Which service answers the Agent</span><select name="provider"></select></label>
+        <label>Model <span class="hint">Empty uses the default</span><input name="model" autocomplete="off"></label>
+      </div>
+      <label><span id="keyLabel">API key</span> <span class="error" data-for="apiKey"></span><input name="apiKey" type="password" autocomplete="off"></label>
+      <label>Gemini API key <span class="hint">For talking to the Agent by voice</span><input name="gemini" type="password" autocomplete="off"></label>
+    </fieldset>
+
+    <details>
+      <summary>Advanced</summary>
+      <fieldset>
+        <label>Environment <select name="env"><option>production</option><option>development</option></select></label>
+        <div class="row">
+          <label>Listen on <span class="hint">0.0.0.0 for your network, 127.0.0.1 for this machine</span><span class="error" data-for="host"></span><input name="host" required></label>
+          <label>Port <span class="error" data-for="port"></span><input name="port" type="number" min="1" max="65535" required></label>
+        </div>
+        <div class="row">
+          <label>Log level <select name="logLevel"><option>debug</option><option>info</option><option>warn</option><option>error</option></select></label>
+          <label>Database file <span class="error" data-for="database"></span><input name="database" required></label>
+        </div>
+      </fieldset>
+    </details>
+
+    <button id="submit" type="submit">Save and start my-home</button>
+  </form>
+
+  <div id="done" role="status">
+    <h1>Setup saved</h1>
+    <p id="doneText" class="lead">Starting my-home…</p>
+  </div>
+</main>
+<script>
+(function () {
+  var form = document.getElementById('form');
+  var banner = document.getElementById('banner');
+  var button = document.getElementById('submit');
+  var providers = [];
+
+  function el(name) { return form.elements[name]; }
+  function showErrors(fields, message) {
+    form.querySelectorAll('.error').forEach(function (e) { e.textContent = ''; });
+    form.querySelectorAll('[aria-invalid]').forEach(function (e) { e.removeAttribute('aria-invalid'); });
+    var first = null;
+    Object.keys(fields || {}).forEach(function (key) {
+      var slot = form.querySelector('.error[data-for="' + key + '"]');
+      if (slot) { slot.textContent = fields[key]; }
+      var input = el(key);
+      if (input) { input.setAttribute('aria-invalid', 'true'); first = first || input; }
+    });
+    banner.textContent = message || '';
+    banner.style.display = message ? 'block' : 'none';
+    if (first) { first.focus(); } else if (message) { banner.scrollIntoView({ block: 'center' }); }
+  }
+  function updateKeyLabel() {
+    var p = providers.find(function (x) { return x.Name === el('provider').value; });
+    if (p) { document.getElementById('keyLabel').textContent = p.Label + ' API key'; el('model').placeholder = p.DefaultModel; }
+  }
+
+  fetch('/api/setup/options').then(function (r) { return r.json(); }).then(function (o) {
+    providers = o.providers || [];
+    providers.forEach(function (p) {
+      var opt = document.createElement('option');
+      opt.value = p.Name; opt.textContent = p.Label;
+      el('provider').appendChild(opt);
+    });
+    var v = o.values;
+    ['name', 'env', 'host', 'port', 'logLevel', 'database', 'provider'].forEach(function (k) { el(k).value = v[k]; });
+    // The address this page was opened at is the best guess for app.url.
+    el('url').value = location.origin;
+    updateKeyLabel();
+  }).catch(function () { showErrors({}, 'Could not load the defaults. Reload the page.'); });
+  el('provider').addEventListener('change', updateKeyLabel);
+
+  function waitForApp(url, text) {
+    document.getElementById('form').style.display = 'none';
+    document.getElementById('done').style.display = 'block';
+    var sameOrigin = new URL(url, location.href).origin === location.origin;
+    var tries = 0;
+    (function poll() {
+      tries++;
+      fetch(url.replace(/\/$/, '') + '/api/health', sameOrigin ? { cache: 'no-store' } : { mode: 'no-cors', cache: 'no-store' })
+        .then(function (r) { if (sameOrigin && r.status === 404) { throw new Error('still the setup page'); } location.href = url; })
+        .catch(function () {
+          if (tries > 60) { document.getElementById('doneText').textContent = 'my-home did not come back. Check the terminal, then open ' + url; return; }
+          setTimeout(poll, 1000);
+        });
+    })();
+  }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var fields = {};
+    if (el('adminPassword').value !== el('adminPassword2').value) { fields.adminPassword2 = 'The passwords differ.'; }
+    if (Object.keys(fields).length) { showErrors(fields, 'Some answers need another look.'); return; }
+    showErrors({}, '');
+    button.disabled = true;
+    var body = {
+      code: el('code').value,
+      name: el('name').value, env: el('env').value, url: el('url').value, host: el('host').value,
+      port: parseInt(el('port').value, 10) || 0, logLevel: el('logLevel').value, database: el('database').value,
+      haURL: el('haURL').value, haToken: el('haToken').value,
+      provider: el('provider').value, apiKey: el('apiKey').value, model: el('model').value, gemini: el('gemini').value,
+      admin: { username: el('adminUsername').value, name: el('adminName').value, password: el('adminPassword').value }
+    };
+    fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (res.ok) { waitForApp(res.body.url || location.origin); return; }
+        button.disabled = false;
+        showErrors(res.body.fields, res.body.error || 'Setup failed.');
+      })
+      .catch(function () { button.disabled = false; showErrors({}, 'Could not reach my-home. Is it still running?'); });
+  });
+})();
+</script>
+</body>
+</html>

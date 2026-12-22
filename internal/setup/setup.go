@@ -59,6 +59,7 @@ var overrides = map[string]string{
 
 type project struct {
 	dir                           string
+	configPath                    string
 	cfg                           config.Config
 	env                           map[string]string
 	envLines                      []string
@@ -66,6 +67,15 @@ type project struct {
 }
 
 func (p *project) path(name string) string { return filepath.Join(p.dir, name) }
+
+// configFile is where config.yaml is written: next to .env unless a target
+// names another path.
+func (p *project) configFile() string {
+	if p.configPath != "" {
+		return p.configPath
+	}
+	return p.path("config.yaml")
+}
 
 func load(dir string) (*project, error) {
 	p := &project{dir: dir, cfg: config.Default(), env: map[string]string{}}
@@ -243,7 +253,7 @@ func writeConfigFile(p *project, a answers) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p.path("config.yaml"), rendered, 0o644)
+	return writeAtomic(p.configFile(), rendered, 0o644)
 }
 
 func writeEnvFile(p *project, a answers) error {
@@ -267,11 +277,8 @@ func writeEnvFile(p *project, a answers) error {
 	}
 	merged := strings.Join(mergeEnv(lines, updates, order), "\n") + "\n"
 	path := p.path(".env")
-	if err := os.WriteFile(path, []byte(merged), 0o600); err != nil {
-		return err
-	}
 	// The file holds secrets: readable by its owner only.
-	return os.Chmod(path, 0o600)
+	return writeAtomic(path, []byte(merged), 0o600)
 }
 
 // mergeEnv sets each updated variable where the file defines it, keeping

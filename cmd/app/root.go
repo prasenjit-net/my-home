@@ -69,3 +69,35 @@ func initConfig() {
 		fmt.Fprintf(os.Stderr, "Using config file: %s\n", v.ConfigFileUsed())
 	}
 }
+
+// configFilePath is the config file my-home reads, or would create: -c, or
+// config.yaml in the current directory.
+func configFilePath() string {
+	if cfgFile != "" {
+		return cfgFile
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	return filepath.Join(cwd, "config.yaml")
+}
+
+// reloadConfig reads the files setup just wrote, as a restart would: .env
+// into the environment, then config.yaml into viper.
+func reloadConfig() error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	for _, candidate := range []string{filepath.Join(cwd, ".env"), filepath.Join(cwd, ".env.local")} {
+		_ = godotenv.Load(candidate)
+	}
+	v := viper.GetViper()
+	v.SetConfigFile(configFilePath())
+	if err := v.ReadInConfig(); err != nil {
+		return fmt.Errorf("read the new config: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "Using config file: %s\n", v.ConfigFileUsed())
+	return nil
+}

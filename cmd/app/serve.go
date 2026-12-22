@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/logging"
 	"github.com/prasenjit-net/my-home/internal/server"
+	"github.com/prasenjit-net/my-home/internal/setup"
 	"github.com/prasenjit-net/my-home/internal/version"
 )
 
@@ -39,6 +42,19 @@ func runServe(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load(viper.GetViper())
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+	if setup.Needed(configFilePath(), absPath(cfg.Tasks.DatabasePath)) {
+		// A first run: collect the settings on a web page, then carry on
+		// as a restart would, with the files it wrote.
+		if err := runWebSetup(cmd.Context(), cfg); err != nil {
+			return err
+		}
+		if err := reloadConfig(); err != nil {
+			return err
+		}
+		if cfg, err = config.Load(viper.GetViper()); err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
 	}
 	if portFlag > 0 {
 		cfg.Server.Port = portFlag
@@ -97,4 +113,52 @@ func runServe(cmd *cobra.Command, args []string) error {
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), cfg.Tasks.ShutdownDrain+5*time.Second)
 	defer cancelDrain()
 	return errors.Join(serveErr, shutdownErr, appServer.Stop(drainCtx))
+}
+
+// runWebSetup serves the setup page until it is submitted, or until the
+// process is told to stop.
+func runWebSetup(parent context.Context, cfg config.Config) error {
+	if portFlag > 0 {
+		cfg.Server.Port = portFlag
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	logger := logging.New(cfg.Logging)
+	code, generated, err := setup.ResolveCode(os.Getenv(setup.CodeEnv))
+	if err != nil {
+		return err
+	}
+	shown := "the value of " + setup.CodeEnv
+	if generated {
+		shown = code
+	}
+	fmt.Fprintf(os.Stderr, "\nmy-home has no config file or database yet, so it is starting in setup mode.\n"+
+		"  Open:        http://localhost:%d\n  Setup code:  %s\n\n", cfg.Server.Port, shown)
+
+	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	url, err := setup.Web(ctx, setup.WebOptions{
+		Addr:     cfg.Server.Address(),
+		Target:   setup.Target{Dir: cwd, ConfigPath: configFilePath()},
+		Defaults: cfg,
+		Logger:   logger,
+		Code:     code,
+	})
+	if errors.Is(err, context.Canceled) {
+		return errors.New("setup was interrupted: nothing was written")
+	}
+	if err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+	logger.Info("setup finished, starting my-home", "url", url)
+	return nil
+}
+
+func absPath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
 }

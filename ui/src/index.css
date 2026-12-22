@@ -37,118 +37,96 @@
   }
 }
 
-@utility tile {
-  --accent: 148 163 184;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  min-height: 9rem;
-  padding: 1rem;
-  border-radius: 1.5rem;
-  background: linear-gradient(
-    160deg,
-    rgb(255 255 255 / 0.075),
-    rgb(255 255 255 / 0.03)
-  );
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.08),
-    0 12px 32px -18px rgb(0 0 0 / 0.7);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  backdrop-filter: blur(18px) saturate(1.2);
-  transition:
-    background 300ms ease,
-    box-shadow 300ms ease,
-    opacity 300ms ease,
-    transform 150ms ease;
 
-  &[data-active='true'] {
+/* In the components layer, so utilities on a tile, such as h-9, win. */
+@layer components {
+  .tile {
+    --accent: 148 163 184;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 9rem;
+    padding: 1rem;
+    border-radius: 1.5rem;
+    background: linear-gradient(160deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      0 12px 32px -18px rgb(0 0 0 / 0.7);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.2);
+    transition: background 300ms ease, box-shadow 300ms ease, opacity 300ms ease, transform 150ms ease;
+  }
+
+  .tile[data-active='true'] {
     background:
-      linear-gradient(
-        160deg,
-        rgb(var(--accent) / 0.3),
-        rgb(var(--accent) / 0.08) 65%
-      ),
+      linear-gradient(160deg, rgb(var(--accent) / 0.3), rgb(var(--accent) / 0.08) 65%),
       rgb(255 255 255 / 0.04);
     box-shadow:
       inset 0 0 0 1px rgb(var(--accent) / 0.4),
       0 18px 48px -18px rgb(var(--accent) / 0.6);
   }
 
-  &[data-unavailable='true'] {
+  .tile[data-unavailable='true'] {
     opacity: 0.45;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
     background: transparent;
   }
 
-  &[data-active='true'] .tile-icon {
+  .tile-icon {
+    display: flex;
+    height: 2.75rem;
+    width: 2.75rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.08);
+    color: rgb(203 213 225);
+    transition: background 300ms ease, color 300ms ease, box-shadow 300ms ease;
+  }
+
+  .tile[data-active='true'] .tile-icon {
     background: rgb(var(--accent));
     color: rgb(15 23 42);
     box-shadow: 0 0 24px rgb(var(--accent) / 0.65);
   }
-}
 
-@utility tile-icon {
-  display: flex;
-  height: 2.75rem;
-  width: 2.75rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: rgb(255 255 255 / 0.08);
-  color: rgb(203 213 225);
-  transition:
-    background 300ms ease,
-    color 300ms ease,
-    box-shadow 300ms ease;
-
-  .tile[data-active='true'] & {
-    background: rgb(var(--accent));
-    color: rgb(15 23 42);
-    box-shadow: 0 0 24px rgb(var(--accent) / 0.65);
-  }
-}
-
-@utility tile-press {
-  &:active {
+  .tile-press:active {
     transform: scale(0.97);
   }
-}
 
-@utility tile-button {
   /* Round buttons inside tiles: − and +, play, open and close. */
-  display: inline-flex;
-  height: 2.75rem;
-  min-width: 2.75rem;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 9999px;
-  padding: 0 0.75rem;
-  background: rgb(255 255 255 / 0.08);
-  color: rgb(226 232 240);
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition:
-    background 150ms ease,
-    transform 150ms ease,
-    color 150ms ease;
+  .tile-button {
+    display: inline-flex;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    padding: 0 0.75rem;
+    background: rgb(255 255 255 / 0.08);
+    color: rgb(226 232 240);
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background 150ms ease, transform 150ms ease, color 150ms ease;
+  }
 
-  &:hover {
+  .tile-button:hover {
     background: rgb(255 255 255 / 0.14);
   }
 
-  &:active {
+  .tile-button:active {
     transform: scale(0.94);
   }
 
-  &[aria-pressed='true'] {
+  .tile-button[aria-pressed='true'] {
     background: rgb(var(--accent));
     color: rgb(15 23 42);
   }
 
-  &:disabled {
+  .tile-button:disabled {
     opacity: 0.4;
     pointer-events: none;
   }

@@ -10,7 +10,7 @@ export default function ChatMessage({ message }: { message: AgentMessage }) {
           {isUser ? 'You' : 'Agent'}
           {message.spoken && <><Mic aria-hidden="true" className="h-3 w-3" /><span className="sr-only">(spoken)</span></>}
         </h3>
-        <p className="mt-1 whitespace-pre-wrap break-words">{message.text}</p>
+        <p className="mt-1 whitespace-pre-wrap wrap-break-word">{message.text}</p>
         {message.tools && message.tools.length > 0 && (
           <details className="mt-3 border-t border-slate-200 pt-2 dark:border-slate-700">
             <summary className="cursor-pointer text-xs font-semibold">Tools used ({message.tools.length})</summary>

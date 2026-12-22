@@ -26,8 +26,8 @@ const ringTones: Partial<Record<VoicePhase, string>> = {
   speaking: 'animate-ping bg-primary-200/60 dark:bg-primary-700/40',
 }
 
-const primaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
-const secondaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
+const primaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50'
+const secondaryButton = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-300 px-4 text-sm font-semibold hover:bg-gray-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
 
 interface Props {
   voice: ReturnType<typeof useVoiceConversation>
@@ -57,7 +57,7 @@ export default function VoiceControls({ voice, status, statusError, canStart }: 
         </div>
         <div className="min-w-0 flex-1">
           <p role="status" className="text-sm font-semibold">{unavailable ? 'Voice needs setup' : label}</p>
-          <p aria-live="polite" className={`mt-0.5 break-words text-sm ${showTranscript ? 'italic text-gray-800 dark:text-slate-200' : 'text-gray-600 dark:text-slate-400'}`}>
+          <p aria-live="polite" className={`mt-0.5 wrap-break-word text-sm ${showTranscript ? 'italic text-gray-800 dark:text-slate-200' : 'text-gray-600 dark:text-slate-400'}`}>
             {unavailable ?? (showTranscript ? transcript || '…' : hint)}
           </p>
         </div>

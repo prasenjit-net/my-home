@@ -153,7 +153,7 @@ export default function Layout() {
                   className={clsx(
                     'flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
                     themeMode === option.value
-                      ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                      ? 'bg-white text-gray-900 shadow-xs dark:bg-slate-700 dark:text-slate-100'
                       : 'text-gray-500 hover:text-gray-900 dark:text-slate-400 dark:hover:text-slate-100',
                   )}
                 >
@@ -211,7 +211,7 @@ export default function Layout() {
 
         <div
           className={clsx(
-            'fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-sm transition-opacity lg:hidden',
+            'fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-xs transition-opacity lg:hidden',
             isDrawerOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
           )}
           onClick={() => setIsDrawerOpen(false)}

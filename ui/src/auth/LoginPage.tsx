@@ -47,7 +47,7 @@ export default function LoginPage({ needsAdmin, unreachable, onRetry, onSignedIn
           {needsAdmin && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               <p>No one can sign in yet. On the server, create the first admin:</p>
-              <code className="mt-2 block rounded bg-white/70 px-2 py-1 font-mono text-xs dark:bg-black/30">my-home user add &lt;username&gt; --admin</code>
+              <code className="mt-2 block rounded-sm bg-white/70 px-2 py-1 font-mono text-xs dark:bg-black/30">my-home user add &lt;username&gt; --admin</code>
             </div>
           )}
           {login.isError && <p className={errorText} role="alert">{login.error.message}</p>}

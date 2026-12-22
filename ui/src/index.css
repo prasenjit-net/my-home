@@ -1,186 +1,282 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-:root {
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-  color-scheme: light dark;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+@custom-variant dark (&:is(.dark *));
 
-html,
-body,
-#root {
-  min-height: 100%;
-}
+@theme {
+  --font-display:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    sans-serif;
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background: #f8fafc;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-.dark ::-webkit-scrollbar-track {
-  background: #0f172a;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
-}
-
-.code-chip {
-  @apply rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+  --color-primary-50: #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-200: #bfdbfe;
+  --color-primary-300: #93c5fd;
+  --color-primary-400: #60a5fa;
+  --color-primary-500: #3b82f6;
+  --color-primary-600: #2563eb;
+  --color-primary-700: #1d4ed8;
+  --color-primary-800: #1e40af;
+  --color-primary-900: #1e3a8a;
 }
 
 /*
- * Dashboards. A theme sets two glow colours for the background; a tile sets
- * --accent (an "r g b" triple) for the colour of its state. See
- * src/home/tiles/Tile.tsx.
- */
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
 
-.dash {
-  --dash-a: 79 70 229;
-  --dash-b: 14 165 233;
-  --dash-base: 7 10 20;
-  background-color: rgb(var(--dash-base));
-  background-image:
-    radial-gradient(1100px 640px at 0% -10%, rgb(var(--dash-a) / 0.32), transparent 62%),
-    radial-gradient(900px 560px at 105% 0%, rgb(var(--dash-b) / 0.22), transparent 60%),
-    radial-gradient(900px 700px at 50% 120%, rgb(var(--dash-a) / 0.14), transparent 65%);
-  background-attachment: fixed;
-  color: rgb(241 245 249);
-  -webkit-tap-highlight-color: transparent;
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
 }
 
-.dash-theme-night { --dash-a: 79 70 229; --dash-b: 14 165 233; --dash-base: 7 10 20; }
-.dash-theme-warm { --dash-a: 234 88 12; --dash-b: 190 24 93; --dash-base: 16 9 8; }
-.dash-theme-forest { --dash-a: 5 150 105; --dash-b: 13 148 136; --dash-base: 5 14 12; }
-.dash-theme-dusk { --dash-a: 147 51 234; --dash-b: 236 72 153; --dash-base: 12 8 20; }
+@utility tile {
+  --accent: 148 163 184;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 9rem;
+  padding: 1rem;
+  border-radius: 1.5rem;
+  background: linear-gradient(
+    160deg,
+    rgb(255 255 255 / 0.075),
+    rgb(255 255 255 / 0.03)
+  );
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 12px 32px -18px rgb(0 0 0 / 0.7);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  transition:
+    background 300ms ease,
+    box-shadow 300ms ease,
+    opacity 300ms ease,
+    transform 150ms ease;
 
-/* In the components layer, so utilities on a tile, such as h-9, win. */
-@layer components {
-  .tile {
-    --accent: 148 163 184;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    min-height: 9rem;
-    padding: 1rem;
-    border-radius: 1.5rem;
-    background: linear-gradient(160deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03));
-    box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.08),
-      0 12px 32px -18px rgb(0 0 0 / 0.7);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
-    backdrop-filter: blur(18px) saturate(1.2);
-    transition: background 300ms ease, box-shadow 300ms ease, opacity 300ms ease, transform 150ms ease;
-  }
-
-  .tile[data-active='true'] {
+  &[data-active='true'] {
     background:
-      linear-gradient(160deg, rgb(var(--accent) / 0.3), rgb(var(--accent) / 0.08) 65%),
+      linear-gradient(
+        160deg,
+        rgb(var(--accent) / 0.3),
+        rgb(var(--accent) / 0.08) 65%
+      ),
       rgb(255 255 255 / 0.04);
     box-shadow:
       inset 0 0 0 1px rgb(var(--accent) / 0.4),
       0 18px 48px -18px rgb(var(--accent) / 0.6);
   }
 
-  .tile[data-unavailable='true'] {
+  &[data-unavailable='true'] {
     opacity: 0.45;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
     background: transparent;
   }
 
-  .tile-icon {
-    display: flex;
-    height: 2.75rem;
-    width: 2.75rem;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    border-radius: 9999px;
-    background: rgb(255 255 255 / 0.08);
-    color: rgb(203 213 225);
-    transition: background 300ms ease, color 300ms ease, box-shadow 300ms ease;
-  }
-
-  .tile[data-active='true'] .tile-icon {
+  &[data-active='true'] .tile-icon {
     background: rgb(var(--accent));
     color: rgb(15 23 42);
     box-shadow: 0 0 24px rgb(var(--accent) / 0.65);
   }
+}
 
-  .tile-press:active {
+@utility tile-icon {
+  display: flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(203 213 225);
+  transition:
+    background 300ms ease,
+    color 300ms ease,
+    box-shadow 300ms ease;
+
+  .tile[data-active='true'] & {
+    background: rgb(var(--accent));
+    color: rgb(15 23 42);
+    box-shadow: 0 0 24px rgb(var(--accent) / 0.65);
+  }
+}
+
+@utility tile-press {
+  &:active {
     transform: scale(0.97);
   }
+}
 
+@utility tile-button {
   /* Round buttons inside tiles: − and +, play, open and close. */
-  .tile-button {
-    display: inline-flex;
-    height: 2.75rem;
-    min-width: 2.75rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.375rem;
-    border-radius: 9999px;
-    padding: 0 0.75rem;
-    background: rgb(255 255 255 / 0.08);
-    color: rgb(226 232 240);
-    font-size: 0.875rem;
-    font-weight: 500;
-    transition: background 150ms ease, transform 150ms ease, color 150ms ease;
-  }
+  display: inline-flex;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  padding: 0 0.75rem;
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(226 232 240);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition:
+    background 150ms ease,
+    transform 150ms ease,
+    color 150ms ease;
 
-  .tile-button:hover {
+  &:hover {
     background: rgb(255 255 255 / 0.14);
   }
 
-  .tile-button:active {
+  &:active {
     transform: scale(0.94);
   }
 
-  .tile-button[aria-pressed='true'] {
+  &[aria-pressed='true'] {
     background: rgb(var(--accent));
     color: rgb(15 23 42);
   }
 
-  .tile-button:disabled {
+  &:disabled {
     opacity: 0.4;
     pointer-events: none;
   }
+}
+
+@layer utilities {
+  :root {
+    font-family:
+      Inter,
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+    line-height: 1.5;
+    font-weight: 400;
+    color-scheme: light dark;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background: #f8fafc;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #f1f5f9;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+
+  .dark ::-webkit-scrollbar-track {
+    background: #0f172a;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+  }
+
+  .code-chip {
+    @apply rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+  }
+
+  /*
+ * Dashboards. A theme sets two glow colours for the background; a tile sets
+ * --accent (an "r g b" triple) for the colour of its state. See
+ * src/home/tiles/Tile.tsx.
+ */
+
+  .dash {
+    --dash-a: 79 70 229;
+    --dash-b: 14 165 233;
+    --dash-base: 7 10 20;
+    background-color: rgb(var(--dash-base));
+    background-image:
+      radial-gradient(
+        1100px 640px at 0% -10%,
+        rgb(var(--dash-a) / 0.32),
+        transparent 62%
+      ),
+      radial-gradient(
+        900px 560px at 105% 0%,
+        rgb(var(--dash-b) / 0.22),
+        transparent 60%
+      ),
+      radial-gradient(
+        900px 700px at 50% 120%,
+        rgb(var(--dash-a) / 0.14),
+        transparent 65%
+      );
+    background-attachment: fixed;
+    color: rgb(241 245 249);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dash-theme-night {
+    --dash-a: 79 70 229;
+    --dash-b: 14 165 233;
+    --dash-base: 7 10 20;
+  }
+  .dash-theme-warm {
+    --dash-a: 234 88 12;
+    --dash-b: 190 24 93;
+    --dash-base: 16 9 8;
+  }
+  .dash-theme-forest {
+    --dash-a: 5 150 105;
+    --dash-b: 13 148 136;
+    --dash-base: 5 14 12;
+  }
+  .dash-theme-dusk {
+    --dash-a: 147 51 234;
+    --dash-b: 236 72 153;
+    --dash-base: 12 8 20;
+  }
+
+  /* In the components layer, so utilities on a tile, such as h-9, win. */
 }
 
 .dash :focus-visible {

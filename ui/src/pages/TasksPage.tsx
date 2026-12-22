@@ -34,7 +34,7 @@ function Templates() {
 }
 
 const states = ['', 'active', 'draft', 'paused', 'blocked', 'draining', 'completed', 'cancelled']
-const card = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
+const card = 'rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900'
 
 export default function TasksPage() {
   const cache = useQueryClient()

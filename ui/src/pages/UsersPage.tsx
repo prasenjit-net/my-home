@@ -92,7 +92,7 @@ function RoleChoice({ value, onChange }: { value: Role; onChange: (role: Role) =
         ['user', 'User', 'Uses dashboards, the Agent, and tasks.'],
         ['admin', 'Admin', 'Can also add people, reset passwords, and remove access.'],
       ] as const).map(([role, name, hint]) => (
-        <label key={role} className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm has-[:checked]:border-primary-600 dark:border-slate-700">
+        <label key={role} className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 px-3 py-2 text-sm has-checked:border-primary-600 dark:border-slate-700">
           <input type="radio" name="role" className="mt-1" checked={value === role} onChange={() => onChange(role)} />
           <span>
             <span className="font-medium">{name}</span>

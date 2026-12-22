@@ -6,7 +6,7 @@ import HomeAssistantHealth from '../components/HomeAssistantHealth'
 import OutcomeBadge from '../components/OutcomeBadge'
 import { describeTemplate, formatTime, noticeKinds, outcomeLabels, tasksApi, type Notice, type Occurrence, type Snapshot, type TraceEntry } from '../services/tasks'
 
-const card = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'
+const card = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900'
 const button = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-gray-300 px-3 text-sm font-semibold hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
 
 function SnapshotTable({ title, snapshot }: { title: string; snapshot?: Snapshot }) {
@@ -145,7 +145,7 @@ function RunTrace({ id }: { id: string }) {
         <div><dt className="text-gray-500 dark:text-slate-400">Admitted</dt><dd>{formatTime(detail.admitted_at)}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Started</dt><dd>{formatTime(detail.claimed_at)}</dd></div>
         <div><dt className="text-gray-500 dark:text-slate-400">Finished</dt><dd>{formatTime(detail.completed_at)}</dd></div>
-        <div><dt className="text-gray-500 dark:text-slate-400">Outcome</dt><dd className="break-words">{detail.outcome ?? '—'}</dd></div>
+        <div><dt className="text-gray-500 dark:text-slate-400">Outcome</dt><dd className="wrap-break-word">{detail.outcome ?? '—'}</dd></div>
       </dl>
       {detail.state === 'waiting' && (
         <p className="text-xs text-amber-800 dark:text-amber-200">Waiting; continues by {formatTime(detail.resume_at)} or sooner when a watched entity changes. The wait survives restarts.</p>
@@ -254,7 +254,7 @@ export default function TaskDetailPage() {
   if (task.isError) {
     return (
       <div className="mx-auto max-w-5xl space-y-4 p-8">
-        <Link to="/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 dark:text-primary-200"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Tasks</Link>
+        <div><Link to="/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 dark:text-primary-200"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Tasks</Link></div>
         <p role="alert" className="text-sm text-red-700 dark:text-red-300">{task.error.message}</p>
       </div>
     )
@@ -269,7 +269,7 @@ export default function TaskDetailPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-6 sm:px-8 sm:py-8">
-      <Link to="/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 dark:text-primary-200"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Tasks</Link>
+      <div><Link to="/tasks" className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 dark:text-primary-200"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Tasks</Link></div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">{detail.name}</h1>

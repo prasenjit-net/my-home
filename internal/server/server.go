@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/api"
 	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/backup"
@@ -34,6 +36,8 @@ import (
 type Options struct {
 	DevMode bool
 	UIFS    fs.FS
+	// Settings, when set, lets admins change the saved settings over the API.
+	Settings *api.SettingsOptions
 	// Now replaces the task clock in tests.
 	Now func() time.Time
 }
@@ -73,10 +77,14 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	if err != nil {
 		return nil, err
 	}
+	homeURL, homeToken := addon.HomeAssistant(os.Getenv)
+	home := homeassistant.NewClient(homeURL, homeToken, logger)
+	if addon.Active(os.Getenv) && homeURL == addon.CoreURL {
+		home.UseSupervisor()
+	}
 	return &App{
 		cfg: cfg, logger: logger, build: build, options: options, stopping: make(chan struct{}),
-		hosts: hosts, client: client,
-		home: homeassistant.NewClient(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger),
+		hosts: hosts, client: client, home: home,
 	}, nil
 }
 
@@ -201,6 +209,9 @@ func (a *App) Handler() http.Handler {
 	devProxy := a.options.DevMode && strings.TrimSpace(a.cfg.UI.DevProxyURL) != ""
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	// Before the client address is rewritten: ingress is told apart by who
+	// connected, not by who the proxy says the client is.
+	r.Use(ingressMiddleware)
 	r.Use(a.client.Handler)
 	r.Use(middleware.Recoverer)
 	// Before the host check, so a health check can use any address.
@@ -209,7 +220,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(a.hosts.Handler)
 	r.Use(securityHeaders(a.cfg, devProxy))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Backups: a.backups, Stopping: a.stopping}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Backups: a.backups, Stopping: a.stopping, Settings: a.options.Settings}))
 
 	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))
@@ -254,6 +265,9 @@ type spaHandler struct {
 	fileServer http.Handler
 	index      []byte
 }
+
+// baseHref matches the <base> tag in index.html however it was formatted.
+var baseHref = regexp.MustCompile(`<base href="/"\s*/?>`)
 
 func newSPAHandler(uiFS fs.FS) (http.Handler, error) {
 	if uiFS == nil {
@@ -302,7 +316,13 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Revalidate the shell on navigation so it picks up the current asset URLs.
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(h.index))
+	index := h.index
+	if in, ok := addon.IngressFrom(r.Context()); ok {
+		// The app's URLs are relative to <base href>, so serving it under
+		// Home Assistant's path needs only this one change.
+		index = baseHref.ReplaceAll(index, []byte(`<base href="`+in.Prefix+`/">`))
+	}
+	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
 }
 
 func acceptsHTML(accept string) bool {
@@ -357,4 +377,15 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			)
 		})
 	}
+}
+
+// ingressMiddleware notes a request that Home Assistant's ingress proxy
+// forwarded, so later code can serve it under the proxy's path.
+func ingressMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if in, ok := addon.FromRequest(r); ok {
+			r = r.WithContext(addon.WithIngress(r.Context(), in))
+		}
+		next.ServeHTTP(w, r)
+	})
 }

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/requestctx"
 )
@@ -173,13 +174,16 @@ func securityHeaders(cfg config.Config, devProxy bool) func(http.Handler) http.H
 			header := w.Header()
 			header.Set("X-Content-Type-Options", "nosniff")
 			header.Set("Referrer-Policy", "same-origin")
-			header.Set("X-Frame-Options", "DENY")
+			ingress, viaIngress := addon.IngressFrom(r.Context())
+			if !viaIngress {
+				header.Set("X-Frame-Options", "DENY")
+			}
 			header.Set("Cross-Origin-Opener-Policy", "same-origin")
 			header.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self), payment=(), usb=()")
 			// Vite's development server injects inline scripts, so the
 			// policy applies only to the embedded build.
 			if !devProxy {
-				header.Set("Content-Security-Policy", contentSecurityPolicy(r.Host))
+				header.Set("Content-Security-Policy", contentSecurityPolicy(r.Host, framedBy(ingress, viaIngress)))
 			}
 			// Browsers ignore this header over plain HTTP, so it is harmless
 			// when the LAN address is used instead of app.url.
@@ -195,7 +199,21 @@ func securityHeaders(cfg config.Config, devProxy bool) func(http.Handler) http.H
 // older Safari does not let 'self' match ws: and wss:. A Host header may hold
 // characters such as ; that would end the directive, so an unusual one gets
 // 'self' alone.
-func contentSecurityPolicy(host string) string {
+// framedBy is who may show this app in a frame: nobody, except that Home
+// Assistant shows an add-on inside its own page. Home Assistant's address is
+// used when the proxy said what it is.
+func framedBy(in addon.Ingress, viaIngress bool) string {
+	switch {
+	case !viaIngress:
+		return "'none'"
+	case in.Origin != "":
+		return in.Origin
+	default:
+		return "*"
+	}
+}
+
+func contentSecurityPolicy(host, frameAncestors string) string {
 	connect := "connect-src 'self'"
 	if isPlainHost(host) {
 		connect += " ws://" + host + " wss://" + host
@@ -212,7 +230,7 @@ func contentSecurityPolicy(host string) string {
 		"object-src 'none'",
 		"base-uri 'self'",
 		"form-action 'self'",
-		"frame-ancestors 'none'",
+		"frame-ancestors " + frameAncestors,
 	}, "; ")
 }
 

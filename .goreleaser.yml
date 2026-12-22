@@ -34,7 +34,8 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 dockers_v2:
-  - images:
+  - id: my-home
+    images:
       - docker.io/prasenjitnet/my-home
     tags:
       - "{{ .Version }}"
@@ -46,6 +47,27 @@ dockers_v2:
     labels:
       org.opencontainers.image.title: "{{ .ProjectName }}"
       org.opencontainers.image.description: Home automation, AI assistant, and voice conversations
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: Apache-2.0
+  # The Home Assistant add-on's image: the same binary, running as root in
+  # /data, as the Supervisor expects. See my_home/ and Dockerfile.addon.
+  - id: my-home-addon
+    dockerfile: Dockerfile.addon
+    images:
+      - docker.io/prasenjitnet/my-home-addon
+    tags:
+      - "{{ .Version }}"
+      - "{{ .Major }}.{{ .Minor }}"
+      - latest
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }} add-on"
+      org.opencontainers.image.description: my-home as a Home Assistant add-on
       org.opencontainers.image.source: "{{ .GitURL }}"
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"

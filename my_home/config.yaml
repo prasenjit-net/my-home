@@ -1,0 +1,35 @@
+# Home Assistant add-on manifest. The Supervisor pulls
+# prasenjitnet/my-home-addon:<version>, so `version` must be a released tag.
+name: my-home
+version: "0.0.1"
+slug: my_home
+description: Live dashboards, tasks, and an AI assistant with voice for your home
+url: https://github.com/prasenjit-net/my-home
+arch:
+  - amd64
+  - aarch64
+image: prasenjitnet/my-home-addon
+startup: application
+# Start with Home Assistant, and restart if it stops answering.
+boot: auto
+watchdog: "http://[HOST]:[PORT:8080]/livez"
+# Opens in Home Assistant's sidebar for admins, already signed in to Home
+# Assistant. The port below is for a wall tablet or a browser outside Home
+# Assistant: it is off until you give it a host port on the Network tab.
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:home-heart
+panel_title: my-home
+panel_admin: true
+ports:
+  8080/tcp: null
+ports_description:
+  8080/tcp: Web interface, outside Home Assistant
+# Reach Home Assistant through the Supervisor: no long-lived token to make.
+homeassistant_api: true
+# SQLite in WAL mode: stop the add-on while a backup copies it.
+backup: cold
+options: {}
+schema:
+  # Replaces the setup code made on the first start.
+  setup_code: password?

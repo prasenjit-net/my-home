@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/agent"
 	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
@@ -52,6 +53,11 @@ type WebOptions struct {
 	Logger   *slog.Logger
 	// Code replaces the generated setup code in tests.
 	Code string
+	// AddOn is set when my-home runs as a Home Assistant add-on. The form
+	// then leaves out what the add-on fixes: Home Assistant's address and
+	// token, which the Supervisor provides, and the address and port the
+	// server listens on, which the Supervisor maps.
+	AddOn bool
 }
 
 // NewCode returns a setup code such as K7QF-9XPD, easy to read off a terminal.
@@ -160,13 +166,20 @@ func (s *webSetup) handler() http.Handler {
 }
 
 type optionsResponse struct {
+	// Ingress is set when the request came through Home Assistant: the
+	// person is already signed in there, so no setup code is asked.
+	Ingress   bool                 `json:"ingress"`
+	AddOn     bool                 `json:"addon"`
 	Values    Values               `json:"values"`
 	Providers []agent.ProviderInfo `json:"providers"`
 }
 
-func (s *webSetup) options(w http.ResponseWriter, _ *http.Request) {
+func (s *webSetup) options(w http.ResponseWriter, r *http.Request) {
+	_, viaIngress := addon.FromRequest(r)
 	d := s.opts.Defaults
 	writeJSON(w, http.StatusOK, optionsResponse{
+		Ingress: viaIngress,
+		AddOn:   s.opts.AddOn,
 		Values: Values{
 			Name: d.App.Name, Env: "production", URL: d.App.URL, Host: d.Server.Host, Port: d.Server.Port,
 			LogLevel: d.Logging.Level, Database: d.Tasks.DatabasePath, Provider: d.Agent.Provider,
@@ -207,13 +220,21 @@ func (s *webSetup) submit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many wrong codes: restart my-home to try again"})
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(normalizeCode(in.Code)), []byte(s.code)) != 1 {
+	// Through Home Assistant's ingress, only a signed-in admin gets here
+	// (the add-on's panel_admin), so the code adds nothing. It is still
+	// needed on the add-on's published port, which anyone on the network
+	// can reach.
+	if _, viaIngress := addon.FromRequest(r); !viaIngress && subtle.ConstantTimeCompare([]byte(normalizeCode(in.Code)), []byte(s.code)) != 1 {
 		s.failures++
 		s.opts.Logger.Warn("setup: wrong setup code", "remote", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "that setup code is wrong", "fields": map[string]string{"code": "that setup code is wrong"}})
 		return
 	}
 
+	if s.opts.AddOn {
+		in.Values.HAURL, in.Values.HAToken = "", ""
+		in.Values.Host, in.Values.Port = "0.0.0.0", addon.Port
+	}
 	fields := in.Values.Validate()
 	if _, err := auth.NormalizeUsername(in.Admin.Username); err != nil {
 		fields["adminUsername"] = err.Error()

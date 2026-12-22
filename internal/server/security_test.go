@@ -186,7 +186,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestContentSecurityPolicyIgnoresUnusualHosts(t *testing.T) {
-	if csp := contentSecurityPolicy("evil.test;script-src *"); strings.Contains(csp, "evil") || !strings.Contains(csp, "connect-src 'self';") {
+	if csp := contentSecurityPolicy("evil.test;script-src *", "'none'"); strings.Contains(csp, "evil") || !strings.Contains(csp, "connect-src 'self';") {
 		t.Errorf("policy %q should not carry the host", csp)
 	}
 }
@@ -211,5 +211,50 @@ func TestClientIPMarksHTTPSOnlyFromTrustedProxies(t *testing.T) {
 		if https != tt.want {
 			t.Errorf("%s from %s: HTTPS = %v, want %v", tt.name, tt.peer, https, tt.want)
 		}
+	}
+}
+
+func TestIngressServesUnderHomeAssistantsPath(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "sup")
+	t.Setenv("MY_HOME_INGRESS_PROXIES", "")
+	const prefix = "/api/hassio_ingress/abcdEFGH_1234-xyz"
+	ui := fstest.MapFS{"ui/dist/index.html": {Data: []byte(`<!doctype html><head><base href="/"></head><body>app</body>`)}}
+	app, err := New(config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Options{UIFS: ui})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(remote string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
+		req.Header.Set("Accept", "text/html")
+		req.Host = "172.30.33.5:8080" // the add-on's address, which the Supervisor proxies to
+		req.RemoteAddr = remote
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, req)
+		return res
+	}
+
+	via := get("172.30.32.2:4000", map[string]string{
+		"X-Ingress-Path": prefix, "X-Forwarded-Proto": "https", "X-Forwarded-Host": "home.example.com",
+	})
+	if !strings.Contains(via.Body.String(), `<base href="`+prefix+`/">`) {
+		t.Errorf("the page keeps its root base: %s", via.Body)
+	}
+	if got := via.Header().Get("X-Frame-Options"); got != "" {
+		t.Errorf("X-Frame-Options = %q: Home Assistant could not show the add-on", got)
+	}
+	if csp := via.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors https://home.example.com") {
+		t.Errorf("Content-Security-Policy = %q, want framing by Home Assistant only", csp)
+	}
+
+	// The same headers from anywhere else are just headers.
+	direct := get("192.168.1.9:4000", map[string]string{"X-Ingress-Path": prefix})
+	if !strings.Contains(direct.Body.String(), `<base href="/">`) {
+		t.Errorf("a forged header changed the page: %s", direct.Body)
+	}
+	if direct.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(direct.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Error("a forged header allowed framing")
 	}
 }

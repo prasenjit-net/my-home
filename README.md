@@ -243,6 +243,14 @@ cosign verify prasenjitnet/my-home:1.4.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+### Home Assistant add-on
+
+my-home also runs as a Home Assistant add-on, which starts with Home Assistant, is restarted by the Supervisor's watchdog if it stops answering, and updates from the add-on store. In **Settings › Add-ons › Add-on Store › ⋮ › Repositories**, add this repository's URL, install **my-home**, and start it. [my_home/DOCS.md](my_home/DOCS.md) walks through the first start.
+
+The add-on opens in Home Assistant's sidebar through [ingress](https://developers.home-assistant.io/docs/add-ons/presentation#ingress), for admins, with no setup code on the first start because Home Assistant has already signed them in. The Supervisor's proxy (172.30.32.2) is the only address trusted to say a request came that way, so the same headers sent to the add-on's published port do nothing. The UI's URLs are relative to the `<base href>` in `index.html`, which the server rewrites to Home Assistant's path, and the session cookie is limited to that path. The add-on's own port is off until you give it a host port on the Network tab.
+
+An add-on is recognized by the `SUPERVISOR_TOKEN` the Supervisor sets. In that mode my-home reaches Home Assistant through the Supervisor, so there is no URL or token to make, keeps its files in `/data`, and always listens on 8080 inside the add-on: change the port on the add-on's **Network** tab. The add-on's image is `prasenjitnet/my-home-addon` ([Dockerfile.addon](Dockerfile.addon)), published with each release. The add-on's `version` in `my_home/config.yaml` must name a released tag, so the release workflow sets it, and adds the release's changes to `my_home/CHANGELOG.md`, as its last step, once the image is published. It pushes that commit to `main`, or opens a pull request if `main` is protected. To do the same by hand, run `.github/scripts/bump-addon-version.sh <version> <previous tag>`.
+
 ### Cloudflare Tunnel
 
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) serves my-home at your own domain over HTTPS. `cloudflared` connects out to Cloudflare, so no port is opened on your router.
@@ -274,6 +282,10 @@ The service reads `config.yaml` from the working directory by default. Use `--co
 The server answers only to the host name in `app.url`, `localhost`, IP addresses, and private names ending in `.local`, `.home.arpa`, `.internal`, or `.localhost`. Any other host gets `421 Misdirected Request`, which stops a hostile web page from reaching my-home by [DNS rebinding](https://en.wikipedia.org/wiki/DNS_rebinding). Add other names you use, such as `myhome.lan`, to `server.allowedHosts`. `/livez` answers at any host name, for health checks.
 
 Every response tells the browser to load scripts and styles only from my-home, to refuse being shown in another site's frame, and to allow the microphone but not the camera or location. When `app.url` starts with `https://`, responses also ask browsers to use HTTPS from then on. API responses are never cached by Cloudflare or other shared caches.
+
+### Changing settings while running
+
+Admins can read and change the saved settings over the API: `GET /api/settings` returns them, with secrets shown only as set or not set, and `PUT /api/settings` validates and saves them to `config.yaml` and `.env`, then restarts my-home inside the same process so they take effect. A blank secret keeps the saved one, and `"clear": ["apiKey"]` removes it. The database path is never changed this way. In a Home Assistant add-on, Home Assistant's address and token and the listen address and port are fixed and ignored. The Settings page for this comes next.
 
 ## Repository layout
 

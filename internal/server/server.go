@@ -33,6 +33,8 @@ import (
 type Options struct {
 	DevMode bool
 	UIFS    fs.FS
+	// Settings, when set, lets admins change the saved settings over the API.
+	Settings *api.SettingsOptions
 	// Now replaces the task clock in tests.
 	Now func() time.Time
 }
@@ -172,7 +174,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(a.hosts.Handler)
 	r.Use(securityHeaders(a.cfg, devProxy))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Stopping: a.stopping}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Stopping: a.stopping, Settings: a.options.Settings}))
 
 	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

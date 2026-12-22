@@ -262,6 +262,10 @@ The server answers only to the host name in `app.url`, `localhost`, IP addresses
 
 Every response tells the browser to load scripts and styles only from my-home, to refuse being shown in another site's frame, and to allow the microphone but not the camera or location. When `app.url` starts with `https://`, responses also ask browsers to use HTTPS from then on. API responses are never cached by Cloudflare or other shared caches.
 
+### Changing settings while running
+
+Admins can read and change the saved settings over the API: `GET /api/settings` returns them, with secrets shown only as set or not set, and `PUT /api/settings` validates and saves them to `config.yaml` and `.env`, then restarts my-home inside the same process so they take effect. A blank secret keeps the saved one, and `"clear": ["apiKey"]` removes it. The database path is never changed this way. In a Home Assistant add-on, Home Assistant's address and token and the listen address and port are fixed and ignored. The Settings page for this comes next.
+
 ## Repository layout
 
 - `cmd/app/` contains the `serve`, `init`, `user`, and `version` commands.

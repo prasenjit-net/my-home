@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/prasenjit-net/my-home/internal/addon"
+	"github.com/prasenjit-net/my-home/internal/api"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/logging"
 	"github.com/prasenjit-net/my-home/internal/server"
@@ -58,6 +59,28 @@ func runServe(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("load config: %w", err)
 		}
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	for {
+		restart, err := serveOnce(ctx, cmd, cfg)
+		if err != nil || !restart {
+			return err
+		}
+		// Saved settings take effect as they do on a fresh start: read the
+		// files again and run a new server in this process.
+		if err := reloadConfig(); err != nil {
+			return err
+		}
+		if cfg, err = config.Load(viper.GetViper()); err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
+	}
+}
+
+// serveOnce runs the server until a signal or a failure, or until the
+// settings page asks for a restart, which it reports.
+func serveOnce(ctx context.Context, cmd *cobra.Command, cfg config.Config) (restart bool, err error) {
 	if portFlag > 0 {
 		cfg.Server.Port = portFlag
 	}
@@ -65,15 +88,30 @@ func runServe(cmd *cobra.Command, args []string) error {
 	logger := logging.New(cfg.Logging)
 	buildInfo := version.Current()
 
+	cwd, err := os.Getwd()
+	if err != nil {
+		return false, err
+	}
+	restartCh := make(chan struct{}, 1)
 	appServer, err := server.New(cfg, logger, buildInfo, server.Options{
 		DevMode: devMode,
 		UIFS:    uiFS,
+		Settings: &api.SettingsOptions{
+			Target: setup.Target{Dir: cwd, ConfigPath: configFilePath()},
+			AddOn:  addon.Active(os.Getenv),
+			Restart: func() {
+				select {
+				case restartCh <- struct{}{}:
+				default:
+				}
+			},
+		},
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := appServer.Start(cmd.Context()); err != nil {
-		return err
+		return false, err
 	}
 
 	httpServer := &http.Server{
@@ -98,12 +136,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	var serveErr error
 	select {
 	case serveErr = <-errCh:
+	case <-restartCh:
+		logger.Info("restarting to apply saved settings")
+		restart = true
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
 	}
@@ -114,7 +152,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	shutdownErr := httpServer.Shutdown(shutdownCtx)
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), cfg.Tasks.ShutdownDrain+5*time.Second)
 	defer cancelDrain()
-	return errors.Join(serveErr, shutdownErr, appServer.Stop(drainCtx))
+	return restart && serveErr == nil, errors.Join(serveErr, shutdownErr, appServer.Stop(drainCtx))
 }
 
 // runWebSetup serves the setup page until it is submitted, or until the

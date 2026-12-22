@@ -77,13 +77,16 @@ func (p *project) configFile() string {
 	return p.path("config.yaml")
 }
 
-func load(dir string) (*project, error) {
-	p := &project{dir: dir, cfg: config.Default(), env: map[string]string{}}
-	if _, err := os.Stat(p.path("config.yaml")); err == nil {
+func load(dir string) (*project, error) { return loadAt(Target{Dir: dir}) }
+
+// loadAt reads the config file and .env that t names, when they exist.
+func loadAt(t Target) (*project, error) {
+	p := &project{dir: t.Dir, configPath: t.ConfigPath, cfg: config.Default(), env: map[string]string{}}
+	if _, err := os.Stat(p.configFile()); err == nil {
 		p.hasConfig = true
 		v := viper.New()
 		config.SetDefaults(v)
-		v.SetConfigFile(p.path("config.yaml"))
+		v.SetConfigFile(p.configFile())
 		if err := v.ReadInConfig(); err != nil {
 			return nil, fmt.Errorf("read the existing config.yaml: %w", err)
 		}

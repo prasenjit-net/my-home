@@ -47,9 +47,7 @@ func initConfig() {
 		cwd = "."
 	}
 
-	for _, candidate := range []string{filepath.Join(cwd, ".env"), filepath.Join(cwd, ".env.local")} {
-		_ = godotenv.Load(candidate)
-	}
+	loadDotenv(cwd)
 
 	v := viper.GetViper()
 	config.SetDefaults(v)
@@ -90,9 +88,7 @@ func reloadConfig() error {
 	if err != nil {
 		cwd = "."
 	}
-	for _, candidate := range []string{filepath.Join(cwd, ".env"), filepath.Join(cwd, ".env.local")} {
-		_ = godotenv.Load(candidate)
-	}
+	loadDotenv(cwd)
 	v := viper.GetViper()
 	v.SetConfigFile(configFilePath())
 	if err := v.ReadInConfig(); err != nil {
@@ -100,4 +96,40 @@ func reloadConfig() error {
 	}
 	fmt.Fprintf(os.Stderr, "Using config file: %s\n", v.ConfigFileUsed())
 	return nil
+}
+
+// dotenvOwned holds the variables set from .env files, as opposed to ones
+// the real environment already had. A restart may replace the former with
+// what the files say now, but never the latter: those were set on purpose,
+// such as by `docker run -e`.
+var dotenvOwned = map[string]bool{}
+
+// loadDotenv reads .env and .env.local in dir. The first file to set a
+// variable wins, and neither overrides the real environment.
+func loadDotenv(dir string) {
+	wanted := map[string]string{}
+	for _, name := range []string{".env", ".env.local"} {
+		values, err := godotenv.Read(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		for key, value := range values {
+			if _, seen := wanted[key]; !seen {
+				wanted[key] = value
+			}
+		}
+	}
+	for key := range dotenvOwned {
+		if _, still := wanted[key]; !still {
+			os.Unsetenv(key)
+			delete(dotenvOwned, key)
+		}
+	}
+	for key, value := range wanted {
+		if _, set := os.LookupEnv(key); set && !dotenvOwned[key] {
+			continue
+		}
+		_ = os.Setenv(key, value)
+		dotenvOwned[key] = true
+	}
 }

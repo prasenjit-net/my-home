@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/prasenjit-net/my-home/internal/agent"
-	"github.com/prasenjit-net/my-home/internal/config"
 )
 
 // Target says where Apply writes. ConfigPath defaults to config.yaml in Dir.
@@ -82,12 +81,9 @@ func Apply(t Target, v Values) error {
 	if err := os.MkdirAll(t.Dir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", t.Dir, err)
 	}
-	p, err := load(t.Dir)
+	p, err := loadAt(t)
 	if err != nil {
 		return err
-	}
-	if t.ConfigPath != "" {
-		p.configPath, p.hasConfig, p.cfg = t.ConfigPath, false, config.Default()
 	}
 	var chosen agent.ProviderInfo
 	for _, provider := range agent.Providers() {

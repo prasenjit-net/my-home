@@ -188,7 +188,9 @@ func runWebSetup(parent context.Context, cfg config.Config) error {
 	}
 	opening := fmt.Sprintf("http://localhost:%d", cfg.Server.Port)
 	if inAddOn {
-		opening = "http://<your Home Assistant address>:<the add-on's Network port>"
+		// The sidebar needs no setup code; the code below is for a host port
+		// set on the add-on's Network tab, which anyone on the network can reach.
+		opening = "my-home in Home Assistant's sidebar, or the host port set on the add-on's Network tab"
 	}
 	fmt.Fprintf(os.Stderr, "\nmy-home has no config file or database yet, so it is starting in setup mode.\n"+
 		"  Open:        %s\n  Setup code:  %s\n\n", opening, shown)

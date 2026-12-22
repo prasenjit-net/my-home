@@ -39,7 +39,7 @@ my-home has no config file or database yet, so it is starting in setup mode.
   Setup code:  K7QF-9XPD
 ```
 
-Open the page, enter the code, and fill in the first admin account, the app address, and optionally Home Assistant and the Agent’s API keys. **Save and start my-home** creates the admin, writes `config.yaml` and `.env` (readable only by you), and starts the app in the same process; the page then sends you to it. The code proves you can reach the machine, so nobody else on the network can configure it, and after 10 wrong codes the page stops answering until you restart. If you stop the server first, nothing is written. If either file already exists, setup mode does not start. `my-home init` remains the terminal alternative.
+Open the page, enter the code, and fill in the first admin account, the app address, and optionally Home Assistant and the Agent’s API keys. **Save and start my-home** creates the admin, writes `config.yaml` and `.env` (readable only by you), and starts the app in the same process; the page then sends you to it. The code proves you can reach the machine, so nobody else on the network can configure it. To choose it yourself, for example in Docker, set `MY_HOME_SETUP_CODE` (at least 8 characters) and it is used instead of a generated one, and not printed. After 10 wrong codes the page stops answering until you restart. If you stop the server first, nothing is written. If either file already exists, setup mode does not start. `my-home init` remains the terminal alternative.
 
 ## Accounts
 

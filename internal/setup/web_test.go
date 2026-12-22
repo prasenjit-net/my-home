@@ -141,3 +141,17 @@ func TestWebStopsWhenContextEnds(t *testing.T) {
 }
 
 func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestResolveCode(t *testing.T) {
+	code, generated, err := ResolveCode("")
+	if err != nil || !generated || len(normalizeCode(code)) != 8 {
+		t.Fatalf("generated: %q %v %v", code, generated, err)
+	}
+	code, generated, err = ResolveCode("  my secret code ")
+	if err != nil || generated || code != "my secret code" {
+		t.Fatalf("from env: %q %v %v", code, generated, err)
+	}
+	if _, _, err := ResolveCode("short"); err == nil {
+		t.Fatal("a short code was accepted")
+	}
+}

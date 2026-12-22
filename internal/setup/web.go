@@ -65,6 +65,26 @@ func NewCode() string {
 	return string(raw[:4]) + "-" + string(raw[4:])
 }
 
+// CodeEnv names the environment variable that sets the setup code.
+const CodeEnv = "MY_HOME_SETUP_CODE"
+
+// minCodeLength is the shortest code worth accepting: it is the only thing
+// between the network and the setup form.
+const minCodeLength = 8
+
+// ResolveCode returns the code from value, normally $MY_HOME_SETUP_CODE, or a
+// generated one when value is empty. generated says which.
+func ResolveCode(value string) (code string, generated bool, err error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return NewCode(), true, nil
+	}
+	if len(normalizeCode(value)) < minCodeLength {
+		return "", false, fmt.Errorf("%s must be at least %d characters", CodeEnv, minCodeLength)
+	}
+	return value, false, nil
+}
+
 func normalizeCode(code string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(code))
 }

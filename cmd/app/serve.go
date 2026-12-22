@@ -126,9 +126,16 @@ func runWebSetup(parent context.Context, cfg config.Config) error {
 		return err
 	}
 	logger := logging.New(cfg.Logging)
-	code := setup.NewCode()
+	code, generated, err := setup.ResolveCode(os.Getenv(setup.CodeEnv))
+	if err != nil {
+		return err
+	}
+	shown := "the value of " + setup.CodeEnv
+	if generated {
+		shown = code
+	}
 	fmt.Fprintf(os.Stderr, "\nmy-home has no config file or database yet, so it is starting in setup mode.\n"+
-		"  Open:        http://localhost:%d\n  Setup code:  %s\n\n", cfg.Server.Port, code)
+		"  Open:        http://localhost:%d\n  Setup code:  %s\n\n", cfg.Server.Port, shown)
 
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

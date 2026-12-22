@@ -29,6 +29,18 @@ go run . user add <username> --admin
 | `make lint` | Run Go vet |
 | `make lint-ui` | Run ESLint |
 
+## First run
+
+If `config.yaml` and the SQLite database (`data/my-home.db`) both don't exist, `my-home serve` starts in setup mode instead of failing. It prints a one-time setup code and serves a setup page at the usual address:
+
+```text
+my-home has no config file or database yet, so it is starting in setup mode.
+  Open:        http://localhost:8080
+  Setup code:  K7QF-9XPD
+```
+
+Open the page, enter the code, and fill in the first admin account, the app address, and optionally Home Assistant and the Agent’s API keys. **Save and start my-home** creates the admin, writes `config.yaml` and `.env` (readable only by you), and starts the app in the same process; the page then sends you to it. The code proves you can reach the machine, so nobody else on the network can configure it, and after 10 wrong codes the page stops answering until you restart. If you stop the server first, nothing is written. If either file already exists, setup mode does not start. `my-home init` remains the terminal alternative.
+
 ## Accounts
 
 Everyone signs in with a username and password. There are two roles: a **user** can use dashboards, the Agent, and tasks, and an **admin** can also manage accounts on the **People** page. my-home has no page for creating the first admin, so the first visitor to a new server cannot make themselves admin. Create it on the server:

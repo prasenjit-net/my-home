@@ -41,7 +41,7 @@
     <p class="lead">This is the first run: there is no configuration or database yet. Answer these and my-home will write its settings and start.</p>
     <div id="banner" role="alert"></div>
 
-    <fieldset class="code">
+    <fieldset class="code" id="codeSection">
       <legend>Setup code</legend>
       <label>Code shown in the terminal where my-home is running
         <span class="hint">It proves you can reach the machine, so a stranger on the network cannot configure it.</span>
@@ -114,6 +114,7 @@
   var banner = document.getElementById('banner');
   var button = document.getElementById('submit');
   var providers = [];
+  var ingress = false;
 
   function el(name) { return form.elements[name]; }
   function showErrors(fields, message) {
@@ -135,8 +136,13 @@
     if (p) { document.getElementById('keyLabel').textContent = p.Label + ' API key'; el('model').placeholder = p.DefaultModel; }
   }
 
-  fetch('/api/setup/options').then(function (r) { return r.json(); }).then(function (o) {
+  fetch('api/setup/options').then(function (r) { return r.json(); }).then(function (o) {
     providers = o.providers || [];
+    if (o.ingress) {
+      // Home Assistant has signed this person in, so there is no code to ask for.
+      ingress = true;
+      document.getElementById('codeSection').style.display = 'none';
+    }
     if (o.addon) {
       // The add-on gets Home Assistant from the Supervisor, and its port from the Network tab.
       document.getElementById('haSection').style.display = 'none';
@@ -155,9 +161,24 @@
   }).catch(function () { showErrors({}, 'Could not load the defaults. Reload the page.'); });
   el('provider').addEventListener('change', updateKeyLabel);
 
-  function waitForApp(url, text) {
+  function waitForApp(url) {
     document.getElementById('form').style.display = 'none';
     document.getElementById('done').style.display = 'block';
+    if (ingress) {
+      // Inside Home Assistant the app comes back at this same address.
+      var waited = 0;
+      (function poll() {
+        waited++;
+        fetch('api/health', { cache: 'no-store' })
+          // 404 is the setup page, and 502 to 504 are Home Assistant's proxy while the add-on is down.
+          .then(function (r) { if (r.status === 404 || r.status === 502 || r.status === 503 || r.status === 504) { throw new Error('not yet'); } location.reload(); })
+          .catch(function () {
+            if (waited > 60) { document.getElementById('doneText').textContent = 'my-home did not come back. Check the add-on log, then reload this page.'; return; }
+            setTimeout(poll, 1000);
+          });
+      })();
+      return;
+    }
     var sameOrigin = new URL(url, location.href).origin === location.origin;
     var tries = 0;
     (function poll() {
@@ -179,14 +200,14 @@
     showErrors({}, '');
     button.disabled = true;
     var body = {
-      code: el('code').value,
+      code: ingress ? '' : el('code').value,
       name: el('name').value, env: el('env').value, url: el('url').value, host: el('host').value,
       port: parseInt(el('port').value, 10) || 0, logLevel: el('logLevel').value, database: el('database').value,
       haURL: el('haURL').value, haToken: el('haToken').value,
       provider: el('provider').value, apiKey: el('apiKey').value, model: el('model').value, gemini: el('gemini').value,
       admin: { username: el('adminUsername').value, name: el('adminName').value, password: el('adminPassword').value }
     };
-    fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    fetch('api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (res.ok) { waitForApp(res.body.url || location.origin); return; }

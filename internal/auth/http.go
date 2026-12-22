@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/requestctx"
 )
 
@@ -139,21 +140,30 @@ func readToken(r *http.Request) string {
 }
 
 func (h *Handler) setCookie(w http.ResponseWriter, r *http.Request, token string, maxAge time.Duration) {
-	name, secure := plainCookie, requestctx.IsHTTPS(r)
-	if secure {
+	name, secure, path := plainCookie, requestctx.IsHTTPS(r), "/"
+	if in, ok := addon.IngressFrom(r.Context()); ok {
+		// Under Home Assistant's address the cookie is shared with every
+		// other page there, so it is kept to this add-on's path. A __Host-
+		// cookie must be for "/", so this one cannot have the prefix.
+		path = in.Prefix
+	} else if secure {
 		name = secureCookie
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: name, Value: token, Path: "/", HttpOnly: true, Secure: secure,
+		Name: name, Value: token, Path: path, HttpOnly: true, Secure: secure,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(maxAge.Seconds()),
 	})
 }
 
 func clearCookies(w http.ResponseWriter, r *http.Request) {
+	path := "/"
+	if in, ok := addon.IngressFrom(r.Context()); ok {
+		path = in.Prefix
+	}
 	for _, name := range []string{secureCookie, plainCookie} {
 		if _, err := r.Cookie(name); err == nil {
 			http.SetCookie(w, &http.Cookie{
-				Name: name, Value: "", Path: "/", HttpOnly: true, Secure: name == secureCookie,
+				Name: name, Value: "", Path: path, HttpOnly: true, Secure: name == secureCookie,
 				SameSite: http.SameSiteLaxMode, MaxAge: -1,
 			})
 		}

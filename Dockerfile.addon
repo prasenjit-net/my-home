@@ -4,7 +4,9 @@
 # The Supervisor mounts /data, which belongs to root, so this image runs as
 # root, as add-on images do, and keeps its files in /data: config.yaml, .env,
 # and the database. The Supervisor also sets the port it maps, so the app is
-# told its address instead of reading them from config.yaml.
+# told its address instead of reading them from config.yaml. The Supervisor's
+# ingress proxy is the one trusted proxy, so people's own addresses show up in
+# the sign-in rate limit and the log.
 FROM gcr.io/distroless/static-debian13
 
 ARG TARGETPLATFORM
@@ -15,6 +17,8 @@ WORKDIR /data
 ENV APP_APP_ENV=production \
     APP_SERVER_HOST=0.0.0.0 \
     APP_SERVER_PORT=8080 \
+    APP_SERVER_TRUSTEDPROXIES=172.30.32.2 \
+    APP_SERVER_CLIENTIPHEADER=X-Forwarded-For \
     APP_TASKS_DATABASE_PATH=/data/my-home.db
 
 EXPOSE 8080

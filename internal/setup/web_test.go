@@ -185,3 +185,35 @@ func TestOptionsTellThePageItIsAnAddOn(t *testing.T) {
 		t.Fatalf("addon flag missing: %s", rec.Body)
 	}
 }
+
+func TestSetupThroughIngressNeedsNoCode(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "sup")
+	t.Setenv("MY_HOME_INGRESS_PROXIES", "")
+	s, dir := newWeb(t)
+	s.opts.AddOn = true
+	const prefix = "/api/hassio_ingress/abcdEFGH_1234-xyz"
+	send := func(remote string, withHeader bool) *httptest.ResponseRecorder {
+		body := validBody(dir)
+		body["code"] = ""
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, "/api/setup", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = remote
+		if withHeader {
+			req.Header.Set("X-Ingress-Path", prefix)
+		}
+		rec := httptest.NewRecorder()
+		s.handler().ServeHTTP(rec, req)
+		return rec
+	}
+	// The published port, even with a forged header, still needs the code.
+	if rec := send("192.168.1.9:5000", true); rec.Code != http.StatusForbidden {
+		t.Fatalf("forged ingress without a code: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.yaml")); err == nil {
+		t.Fatal("config written without a code")
+	}
+	if rec := send("172.30.32.2:5000", true); rec.Code != http.StatusOK {
+		t.Fatalf("ingress without a code: %d %s", rec.Code, rec.Body)
+	}
+}

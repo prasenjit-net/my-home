@@ -166,15 +166,20 @@ func (s *webSetup) handler() http.Handler {
 }
 
 type optionsResponse struct {
+	// Ingress is set when the request came through Home Assistant: the
+	// person is already signed in there, so no setup code is asked.
+	Ingress   bool                 `json:"ingress"`
 	AddOn     bool                 `json:"addon"`
 	Values    Values               `json:"values"`
 	Providers []agent.ProviderInfo `json:"providers"`
 }
 
-func (s *webSetup) options(w http.ResponseWriter, _ *http.Request) {
+func (s *webSetup) options(w http.ResponseWriter, r *http.Request) {
+	_, viaIngress := addon.FromRequest(r)
 	d := s.opts.Defaults
 	writeJSON(w, http.StatusOK, optionsResponse{
-		AddOn: s.opts.AddOn,
+		Ingress: viaIngress,
+		AddOn:   s.opts.AddOn,
 		Values: Values{
 			Name: d.App.Name, Env: "production", URL: d.App.URL, Host: d.Server.Host, Port: d.Server.Port,
 			LogLevel: d.Logging.Level, Database: d.Tasks.DatabasePath, Provider: d.Agent.Provider,
@@ -215,7 +220,11 @@ func (s *webSetup) submit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many wrong codes: restart my-home to try again"})
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(normalizeCode(in.Code)), []byte(s.code)) != 1 {
+	// Through Home Assistant's ingress, only a signed-in admin gets here
+	// (the add-on's panel_admin), so the code adds nothing. It is still
+	// needed on the add-on's published port, which anyone on the network
+	// can reach.
+	if _, viaIngress := addon.FromRequest(r); !viaIngress && subtle.ConstantTimeCompare([]byte(normalizeCode(in.Code)), []byte(s.code)) != 1 {
 		s.failures++
 		s.opts.Logger.Warn("setup: wrong setup code", "remote", r.RemoteAddr)
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "that setup code is wrong", "fields": map[string]string{"code": "that setup code is wrong"}})

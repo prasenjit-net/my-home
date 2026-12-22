@@ -228,6 +228,8 @@ cosign verify prasenjitnet/my-home:1.4.2 \
 
 my-home also runs as a Home Assistant add-on, which starts with Home Assistant, is restarted by the Supervisor's watchdog if it stops answering, and updates from the add-on store. In **Settings › Add-ons › Add-on Store › ⋮ › Repositories**, add this repository's URL, install **my-home**, and start it. [my_home/DOCS.md](my_home/DOCS.md) walks through the first start.
 
+The add-on opens in Home Assistant's sidebar through [ingress](https://developers.home-assistant.io/docs/add-ons/presentation#ingress), for admins, with no setup code on the first start because Home Assistant has already signed them in. The Supervisor's proxy (172.30.32.2) is the only address trusted to say a request came that way, so the same headers sent to the add-on's published port do nothing. The UI's URLs are relative to the `<base href>` in `index.html`, which the server rewrites to Home Assistant's path, and the session cookie is limited to that path. The add-on's own port is off until you give it a host port on the Network tab.
+
 An add-on is recognized by the `SUPERVISOR_TOKEN` the Supervisor sets. In that mode my-home reaches Home Assistant through the Supervisor, so there is no URL or token to make, keeps its files in `/data`, and always listens on 8080 inside the add-on: change the port on the add-on's **Network** tab. The add-on's image is `prasenjitnet/my-home-addon` ([Dockerfile.addon](Dockerfile.addon)), published with each release. The add-on's `version` in `my_home/config.yaml` must name a released tag.
 
 ### Cloudflare Tunnel

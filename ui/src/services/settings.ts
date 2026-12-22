@@ -90,8 +90,10 @@ export async function waitForServer(signal: AbortSignal, attempts = 60): Promise
   await sleep(1200, signal)
   for (let i = 0; i < attempts && !signal.aborted; i++) {
     try {
-      await fetch(`${API_BASE}/auth/me`, { cache: 'no-store', signal })
-      return true
+      const response = await fetch(`${API_BASE}/auth/me`, { cache: 'no-store', signal })
+      // A proxy in front, such as Home Assistant's, answers 502 to 504 while my-home is down.
+      if (![502, 503, 504].includes(response.status)) return true
+      await sleep(1000, signal)
     } catch {
       await sleep(1000, signal)
     }

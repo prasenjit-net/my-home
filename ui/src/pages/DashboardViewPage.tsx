@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { findDashboard } from '../dashboards'
 import HomeProvider from '../home/HomeProvider'
+import { API_BASE } from '../services/api'
 import { KioskContext } from '../home/kiosk/context'
 
 /** Shows one dashboard full-screen, without the app's navigation, for wall
@@ -23,7 +24,7 @@ export default function DashboardViewPage() {
   useEffect(() => {
     if (!dashboard) return
     const query = new URLSearchParams({ slug: dashboard.slug, title: dashboard.title })
-    const manifest = Object.assign(document.createElement('link'), { rel: 'manifest', href: `/api/dashboards/manifest?${query}` })
+    const manifest = Object.assign(document.createElement('link'), { rel: 'manifest', href: `${API_BASE}/dashboards/manifest?${query}` })
     const title = Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-title', content: dashboard.title })
     document.head.append(manifest, title)
     return () => {

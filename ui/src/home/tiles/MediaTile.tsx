@@ -51,7 +51,7 @@ export default function MediaTile({ entity: id, name, span = 2, className }: Med
     >
       <div className="flex gap-4">
         <div
-          className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-fuchsia-500/40 via-violet-500/30 to-sky-500/30 shadow-lg"
+          className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-linear-to-br from-fuchsia-500/40 via-violet-500/30 to-sky-500/30 shadow-lg"
           aria-hidden
         >
           {artwork ? <Artwork key={artwork} src={artwork} /> : <Music className="h-9 w-9 text-white/80" />}

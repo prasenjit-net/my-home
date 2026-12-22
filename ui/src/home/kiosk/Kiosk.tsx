@@ -152,7 +152,7 @@ export default function Kiosk({ options, children }: KioskProps) {
           onPointerDown={dimmed ? wake : undefined}
           onClick={swallow}
           onKeyDown={(event) => event.key === 'Enter' && setAwakeUntil(Date.now() + WAKE_MS)}
-          className="fixed inset-0 z-[60] flex items-end justify-center pb-10 transition-opacity duration-1000"
+          className="fixed inset-0 z-60 flex items-end justify-center pb-10 transition-opacity duration-1000"
           style={{ backgroundColor: dimmed ? `rgb(0 0 0 / ${1 - Math.min(1, Math.max(0.05, brightness))})` : 'transparent' }}
         >
           {dimmed && (

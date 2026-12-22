@@ -28,7 +28,7 @@ export default function Dialog({ title, open, onClose, children }: DialogProps) 
         if (event.target === ref.current) onClose()
       }}
       aria-labelledby="dialog-title"
-      className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-2xl backdrop:bg-slate-950/50 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+      className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-2xl backdrop:bg-slate-950/50 backdrop:backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
     >
       {open && (
         <div className="p-6">

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Let requests through Home Assistant's ingress pass the host check
+- Release the Home Assistant add-on 0.2.1
+
 ## 0.2.1
 
 - Point the add-on's setup banner at the sidebar

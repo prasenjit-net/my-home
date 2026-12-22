@@ -70,7 +70,13 @@ func (g *hostGuard) allows(host string) bool {
 
 func (g *hostGuard) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !g.allows(r.Host) {
+		// Home Assistant's ingress passes on the Host the browser used for
+		// Home Assistant, such as its remote address, which this server has
+		// no reason to know. Rebinding cannot reach this server that way:
+		// the browser is on Home Assistant's own origin, which has signed
+		// the person in, and only the Supervisor's proxy counts as ingress.
+		_, viaIngress := addon.IngressFrom(r.Context())
+		if !viaIngress && !g.allows(r.Host) {
 			g.logger.Warn("request for a host this server does not answer to", "host", r.Host, "remote", r.RemoteAddr)
 			http.Error(w, "my-home does not answer to this host name. Add it to server.allowedHosts in config.yaml.", http.StatusMisdirectedRequest)
 			return

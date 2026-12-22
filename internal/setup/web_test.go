@@ -155,3 +155,33 @@ func TestResolveCode(t *testing.T) {
 		t.Fatal("a short code was accepted")
 	}
 }
+
+func TestSetupInAddOnIgnoresHomeAssistantAndListenSettings(t *testing.T) {
+	s, dir := newWeb(t)
+	s.opts.AddOn = true
+	body := validBody(dir) // sets a Home Assistant URL and token, and port 9090
+	body["host"] = "127.0.0.1"
+	if rec := post(s, body); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	cfg := loadConfig(t, dir)
+	if cfg.Server.Port != 8080 || cfg.Server.Host != "0.0.0.0" {
+		t.Fatalf("listen settings %s:%d, want 0.0.0.0:8080", cfg.Server.Host, cfg.Server.Port)
+	}
+	env := loadEnv(t, dir)
+	if env["HOME_ASSISTANT_URL"] != "" || env["HOME_ASSISTANT_TOKEN"] != "" {
+		t.Fatalf("Home Assistant settings were saved: %v", env)
+	}
+}
+
+func TestOptionsTellThePageItIsAnAddOn(t *testing.T) {
+	s, _ := newWeb(t)
+	s.opts.AddOn = true
+	rec := httptest.NewRecorder()
+	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/setup/options", nil))
+	var out struct{ AddOn bool }
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if !out.AddOn {
+		t.Fatalf("addon flag missing: %s", rec.Body)
+	}
+}

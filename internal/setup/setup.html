@@ -69,7 +69,7 @@
         <span class="error" data-for="url"></span><input name="url" inputmode="url" required></label>
     </fieldset>
 
-    <fieldset>
+    <fieldset id="haSection">
       <legend>Home Assistant <small>(optional)</small></legend>
       <label>URL <span class="hint">Such as http://homeassistant.local:8123</span><span class="error" data-for="haURL"></span><input name="haURL" inputmode="url"></label>
       <label>Long-lived access token <span class="hint">From your Home Assistant profile’s Security tab</span><span class="error" data-for="haToken"></span><input name="haToken" type="password" autocomplete="off"></label>
@@ -89,7 +89,7 @@
       <summary>Advanced</summary>
       <fieldset>
         <label>Environment <select name="env"><option>production</option><option>development</option></select></label>
-        <div class="row">
+        <div class="row" id="listenRow">
           <label>Listen on <span class="hint">0.0.0.0 for your network, 127.0.0.1 for this machine</span><span class="error" data-for="host"></span><input name="host" required></label>
           <label>Port <span class="error" data-for="port"></span><input name="port" type="number" min="1" max="65535" required></label>
         </div>
@@ -137,6 +137,11 @@
 
   fetch('/api/setup/options').then(function (r) { return r.json(); }).then(function (o) {
     providers = o.providers || [];
+    if (o.addon) {
+      // The add-on gets Home Assistant from the Supervisor, and its port from the Network tab.
+      document.getElementById('haSection').style.display = 'none';
+      document.getElementById('listenRow').style.display = 'none';
+    }
     providers.forEach(function (p) {
       var opt = document.createElement('option');
       opt.value = p.Name; opt.textContent = p.Label;

@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/api"
 	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
@@ -69,10 +70,14 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, options Opt
 	if err != nil {
 		return nil, err
 	}
+	homeURL, homeToken := addon.HomeAssistant(os.Getenv)
+	home := homeassistant.NewClient(homeURL, homeToken, logger)
+	if addon.Active(os.Getenv) && homeURL == addon.CoreURL {
+		home.UseSupervisor()
+	}
 	return &App{
 		cfg: cfg, logger: logger, build: build, options: options, stopping: make(chan struct{}),
-		hosts: hosts, client: client,
-		home: homeassistant.NewClient(os.Getenv("HOME_ASSISTANT_URL"), os.Getenv("HOME_ASSISTANT_TOKEN"), logger),
+		hosts: hosts, client: client, home: home,
 	}, nil
 }
 

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/agent"
 	"github.com/prasenjit-net/my-home/internal/auth"
 	"github.com/prasenjit-net/my-home/internal/config"
@@ -52,6 +53,11 @@ type WebOptions struct {
 	Logger   *slog.Logger
 	// Code replaces the generated setup code in tests.
 	Code string
+	// AddOn is set when my-home runs as a Home Assistant add-on. The form
+	// then leaves out what the add-on fixes: Home Assistant's address and
+	// token, which the Supervisor provides, and the address and port the
+	// server listens on, which the Supervisor maps.
+	AddOn bool
 }
 
 // NewCode returns a setup code such as K7QF-9XPD, easy to read off a terminal.
@@ -160,6 +166,7 @@ func (s *webSetup) handler() http.Handler {
 }
 
 type optionsResponse struct {
+	AddOn     bool                 `json:"addon"`
 	Values    Values               `json:"values"`
 	Providers []agent.ProviderInfo `json:"providers"`
 }
@@ -167,6 +174,7 @@ type optionsResponse struct {
 func (s *webSetup) options(w http.ResponseWriter, _ *http.Request) {
 	d := s.opts.Defaults
 	writeJSON(w, http.StatusOK, optionsResponse{
+		AddOn: s.opts.AddOn,
 		Values: Values{
 			Name: d.App.Name, Env: "production", URL: d.App.URL, Host: d.Server.Host, Port: d.Server.Port,
 			LogLevel: d.Logging.Level, Database: d.Tasks.DatabasePath, Provider: d.Agent.Provider,
@@ -214,6 +222,10 @@ func (s *webSetup) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.opts.AddOn {
+		in.Values.HAURL, in.Values.HAToken = "", ""
+		in.Values.Host, in.Values.Port = "0.0.0.0", addon.Port
+	}
 	fields := in.Values.Validate()
 	if _, err := auth.NormalizeUsername(in.Admin.Username); err != nil {
 		fields["adminUsername"] = err.Error()

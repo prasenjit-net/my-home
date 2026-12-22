@@ -8,12 +8,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/prasenjit-net/my-home/internal/addon"
 	"github.com/prasenjit-net/my-home/internal/config"
 	"github.com/prasenjit-net/my-home/internal/logging"
 	"github.com/prasenjit-net/my-home/internal/server"
@@ -126,16 +128,32 @@ func runWebSetup(parent context.Context, cfg config.Config) error {
 		return err
 	}
 	logger := logging.New(cfg.Logging)
-	code, generated, err := setup.ResolveCode(os.Getenv(setup.CodeEnv))
+	inAddOn := addon.Active(os.Getenv)
+	codeValue := os.Getenv(setup.CodeEnv)
+	if inAddOn && strings.TrimSpace(codeValue) == "" {
+		options, err := addon.LoadOptions()
+		if err != nil {
+			return fmt.Errorf("read the add-on options: %w", err)
+		}
+		codeValue = options.SetupCode
+	}
+	code, generated, err := setup.ResolveCode(codeValue)
 	if err != nil {
 		return err
 	}
 	shown := "the value of " + setup.CodeEnv
+	if inAddOn {
+		shown = "the add-on's setup_code option"
+	}
 	if generated {
 		shown = code
 	}
+	opening := fmt.Sprintf("http://localhost:%d", cfg.Server.Port)
+	if inAddOn {
+		opening = "http://<your Home Assistant address>:<the add-on's Network port>"
+	}
 	fmt.Fprintf(os.Stderr, "\nmy-home has no config file or database yet, so it is starting in setup mode.\n"+
-		"  Open:        http://localhost:%d\n  Setup code:  %s\n\n", cfg.Server.Port, shown)
+		"  Open:        %s\n  Setup code:  %s\n\n", opening, shown)
 
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -145,6 +163,7 @@ func runWebSetup(parent context.Context, cfg config.Config) error {
 		Defaults: cfg,
 		Logger:   logger,
 		Code:     code,
+		AddOn:    inAddOn,
 	})
 	if errors.Is(err, context.Canceled) {
 		return errors.New("setup was interrupted: nothing was written")

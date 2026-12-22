@@ -99,8 +99,11 @@ func (e *CallError) Unwrap() error { return e.Err }
 // Client owns the single upstream connection, the state cache, and service
 // calls. It has no HTTP handler dependencies.
 type Client struct {
-	endpoint    *url.URL
-	restBase    *url.URL
+	endpoint *url.URL
+	restBase *url.URL
+	// supervisor is set when the token is the add-on's Supervisor token,
+	// which is not a user's long-lived token.
+	supervisor  bool
 	accessToken string
 	setupError  string
 	logger      *slog.Logger
@@ -151,6 +154,16 @@ func NewClient(baseURL, accessToken string, logger *slog.Logger) *Client {
 	return c
 }
 
+// UseSupervisor tells the client its token is a Home Assistant add-on's
+// Supervisor token: messages then do not ask for HOME_ASSISTANT_TOKEN, and
+// the warning about an administrator's token is skipped, because the
+// Supervisor's user is not one a person could swap for a non-admin.
+func (c *Client) UseSupervisor() {
+	c.mu.Lock()
+	c.supervisor = true
+	c.mu.Unlock()
+}
+
 func (c *Client) Configured() bool { return c.setupError == "" }
 
 func (c *Client) Status() Status {
@@ -167,6 +180,9 @@ func (c *Client) statusLocked() Status {
 	}
 	if status.Error == "" && !c.connected && c.lastErr != nil {
 		status.Error = describe(c.lastErr)
+		if c.supervisor && errors.Is(c.lastErr, errAuthRejected) {
+			status.Error = "The Supervisor rejected the add-on's token. Restart the add-on."
+		}
 	}
 	return status
 }
@@ -435,8 +451,9 @@ func (c *Client) noteTokenUser(message wsMessage) {
 	c.mu.Lock()
 	warn := c.tokenAdmin == nil || *c.tokenAdmin != admin
 	c.tokenUser, c.tokenAdmin = user.Name, &admin
+	quiet := c.supervisor
 	c.mu.Unlock()
-	if admin && warn {
+	if admin && warn && !quiet {
 		c.logger.Warn("HOME_ASSISTANT_TOKEN belongs to a Home Assistant administrator; create a non-admin user for my-home and use its token instead",
 			"user", user.Name)
 	}

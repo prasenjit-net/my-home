@@ -224,6 +224,12 @@ cosign verify prasenjitnet/my-home:1.4.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+### Home Assistant add-on
+
+my-home also runs as a Home Assistant add-on, which starts with Home Assistant, is restarted by the Supervisor's watchdog if it stops answering, and updates from the add-on store. In **Settings › Add-ons › Add-on Store › ⋮ › Repositories**, add this repository's URL, install **my-home**, and start it. [my_home/DOCS.md](my_home/DOCS.md) walks through the first start.
+
+An add-on is recognized by the `SUPERVISOR_TOKEN` the Supervisor sets. In that mode my-home reaches Home Assistant through the Supervisor, so there is no URL or token to make, keeps its files in `/data`, and always listens on 8080 inside the add-on: change the port on the add-on's **Network** tab. The add-on's image is `prasenjitnet/my-home-addon` ([Dockerfile.addon](Dockerfile.addon)), published with each release. The add-on's `version` in `my_home/config.yaml` must name a released tag.
+
 ### Cloudflare Tunnel
 
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) serves my-home at your own domain over HTTPS. `cloudflared` connects out to Cloudflare, so no port is opened on your router.

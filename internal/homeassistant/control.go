@@ -14,13 +14,14 @@ import (
 const maxControlBody = 64 << 10
 
 // Targets other than entity_id would reach entities the call does not name,
-// so its log line would not say what it changed.
+// past dashboardCalls, and its log line would not say what it changed.
 var unsupportedTargets = []string{"target", "area_id", "device_id", "floor_id", "label_id"}
 
 // ControlHandler lets a dashboard call a Home Assistant service on named
-// entities. The dashboards are written in code, so what they call is fixed
-// there: the server does not keep a second list of what they may call. The
-// new state reaches the browser through the stream, not this response.
+// entities. It makes only the calls in dashboardCalls, the fixed list of what
+// my-home's dashboards do, so the endpoint cannot be used to reach anything
+// else in the house. The new state reaches the browser through the stream,
+// not this response.
 type ControlHandler struct {
 	client *Client
 	logger *slog.Logger
@@ -63,8 +64,14 @@ func (h *ControlHandler) CallService(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	data["entity_id"] = entities
 	action := domain + "." + service
+	delete(data, "entity_id")
+	if err := checkDashboardCall(action, entities, data); err != nil {
+		h.logger.Warn("refused dashboard service call", "service", action, "entities", entities, "error", err)
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	data["entity_id"] = entities
 	if !h.client.Configured() {
 		writeError(w, http.StatusServiceUnavailable, h.client.Status().Error)
 		return

@@ -79,16 +79,13 @@ func (c *Client) Picture(ctx context.Context, entityID string) (*http.Response, 
 // such as camera snapshots, weather forecasts, and recent activity.
 type MediaHandler struct {
 	client    *Client
-	pictures  []string
 	logger    *slog.Logger
 	now       func() time.Time
 	forecasts forecastCache
 }
 
-// NewMediaHandler serves pictures only of entities matching one of
-// pictures, patterns like those of Allowlist.
-func NewMediaHandler(client *Client, pictures []string, logger *slog.Logger) *MediaHandler {
-	return &MediaHandler{client: client, pictures: pictures, logger: logger, now: time.Now}
+func NewMediaHandler(client *Client, logger *slog.Logger) *MediaHandler {
+	return &MediaHandler{client: client, logger: logger, now: time.Now}
 }
 
 // Picture handles GET .../entities/{entity_id}/picture.
@@ -96,10 +93,6 @@ func (h *MediaHandler) Picture(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("entity_id")
 	if !entityIDPattern.MatchString(id) {
 		writeError(w, http.StatusNotFound, "unknown entity")
-		return
-	}
-	if !matchesAny(h.pictures, id) {
-		writeError(w, http.StatusForbidden, "dashboards may not show pictures of "+id)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pictureTimeout)

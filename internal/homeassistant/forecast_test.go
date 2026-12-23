@@ -12,7 +12,7 @@ import (
 
 func forecastServer(t *testing.T, client *Client, now *time.Time) *httptest.Server {
 	t.Helper()
-	handler := NewMediaHandler(client, nil, quietLogger())
+	handler := NewMediaHandler(client, quietLogger())
 	handler.now = func() time.Time { return *now }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/home/entities/{entity_id}/forecast", handler.Forecast)

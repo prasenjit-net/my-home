@@ -14,7 +14,7 @@ Later, admins change everything except the Home Assistant connection and the por
 
 From the sidebar, my-home signs you in as the Home Assistant user you are signed in to Home Assistant as: there is no my-home sign-in, and no sign-out, which is Home Assistant's. Only Home Assistant's admins see my-home in the sidebar, so each of them is a my-home admin there. They don't appear under **Settings › Users**, which lists my-home's own accounts.
 
-Anywhere else, such as the host port below, you sign in with a my-home account. Replacing data that's already there with a backup asks for a my-home admin's password, so restore from there.
+Anywhere else, such as the host port below, you sign in with a my-home account.
 
 ## Using my-home outside the sidebar
 

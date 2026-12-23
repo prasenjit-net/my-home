@@ -34,6 +34,11 @@ type Dependencies struct {
 	Stopping <-chan struct{}
 	// Settings, when set, serves /api/settings to admins.
 	Settings *SettingsOptions
+	// AddOn is set when my-home runs as a Home Assistant add-on. Home
+	// Assistant's backups of the add-on hold all its data, so there are no
+	// backup or restore routes of its own: two ways to restore would
+	// overwrite each other.
+	AddOn bool
 }
 
 func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps Dependencies) http.Handler {
@@ -65,10 +70,12 @@ func NewRouter(cfg config.Config, logger *slog.Logger, build version.Info, deps 
 				mountSettings(r, *deps.Settings, logger)
 			})
 		}
-		r.Route("/admin", func(r chi.Router) {
-			r.Use(authHandler.RequireAdmin)
-			backup.NewHandler(deps.Backups, deps.Auth, logger).Mount(r)
-		})
+		if !deps.AddOn {
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(authHandler.RequireAdmin)
+				backup.NewHandler(deps.Backups, deps.Auth, logger).Mount(r)
+			})
+		}
 		mountProtected(r, cfg, logger, build, deps)
 	})
 	logger.Debug("api router initialized")
@@ -106,6 +113,7 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 		r.Use(middleware.Timeout(30 * time.Second))
 
 		h := NewHandler(cfg, build)
+		h.addOn = deps.AddOn
 		r.Get("/health", h.Health)
 		r.Get("/example", h.Example)
 		r.Get("/meta", h.Meta)

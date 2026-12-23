@@ -14,7 +14,7 @@ const allNavItems = [
   { to: '/agent', label: 'Agent', icon: MessageSquare, adminOnly: false },
   { to: '/tasks', label: 'Tasks', icon: ListChecks, adminOnly: false },
   { to: '/users', label: 'People', icon: Users, adminOnly: true },
-  { to: '/backup', label: 'Backup', icon: DatabaseBackup, adminOnly: true },
+  { to: '/backup', label: 'Backup', icon: DatabaseBackup, adminOnly: true, notInAddOn: true },
   { to: '/settings', label: 'Settings', icon: Settings, adminOnly: false },
 ]
 
@@ -47,7 +47,6 @@ function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
 
 export default function Layout() {
   const { user } = useAuth()
-  const navItems = allNavItems.filter((item) => !item.adminOnly || user.role === 'admin')
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialTheme)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const { data: meta } = useQuery({
@@ -55,6 +54,9 @@ export default function Layout() {
     queryFn: metaApi.get,
     staleTime: Infinity,
   })
+  // An add-on leaves backups to Home Assistant.
+  const navItems = allNavItems.filter((item) =>
+    (!item.adminOnly || user.role === 'admin') && !(item.notInAddOn && meta?.addon))
 
   const { data: problems } = useQuery({
     queryKey: ['tasks', 'problems'],

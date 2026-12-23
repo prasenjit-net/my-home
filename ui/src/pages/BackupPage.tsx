@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, FileUp, Info } from 'lucide-react'
 import clsx from 'clsx'
 import SectionHeader from '../components/SectionHeader'
@@ -13,6 +13,7 @@ import {
   type RestoreResult,
   type StagedRestore,
 } from '../services/backup'
+import { metaApi } from '../services/api'
 
 const dangerButton =
   'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50'
@@ -21,6 +22,20 @@ const formatTime = (value: string) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function BackupPage() {
+  const { data: meta } = useQuery({ queryKey: ['meta'], queryFn: metaApi.get, staleTime: Infinity })
+  if (meta?.addon) {
+    return (
+      <div className="space-y-8 p-8">
+        <SectionHeader title="Backups" description="Home Assistant backs up my-home." />
+        <section className={card}>
+          <p className="text-sm text-gray-600 dark:text-slate-300">
+            As a Home Assistant add-on, my-home keeps everything in the add-on&apos;s data folder, which Home Assistant&apos;s
+            backups include. Back up and restore it under <strong>Settings › System › Backups</strong> in Home Assistant.
+          </p>
+        </section>
+      </div>
+    )
+  }
   return (
     <div className="space-y-8 p-8">
       <SectionHeader

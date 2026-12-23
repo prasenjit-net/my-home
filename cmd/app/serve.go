@@ -96,6 +96,7 @@ func serveOnce(ctx context.Context, cmd *cobra.Command, cfg config.Config) (rest
 	appServer, err := server.New(cfg, logger, buildInfo, server.Options{
 		DevMode: devMode,
 		UIFS:    uiFS,
+		AddOn:   addon.Active(os.Getenv),
 		Settings: &api.SettingsOptions{
 			Target: setup.Target{Dir: cwd, ConfigPath: configFilePath()},
 			AddOn:  addon.Active(os.Getenv),

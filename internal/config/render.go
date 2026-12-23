@@ -71,19 +71,6 @@ tasks:
   late_grace: {{dur .Tasks.LateGrace}}
   shutdown_drain: {{dur .Tasks.ShutdownDrain}}
 
-dashboard:
-  # Services dashboards may call, and entities they may act on: exact names,
-  # or a prefix ending in * ("light.*" matches a domain, "*" everything).
-  allowed_actions: {{list .Dashboard.AllowedActions}}
-  allowed_entities: {{list .Dashboard.AllowedEntities}}
-  # Entities whose pictures, such as camera snapshots, dashboards may show.
-  allowed_pictures: {{list .Dashboard.AllowedPictures}}
-  # Scripts dashboards may run, named one by one, such as script.wind_down.
-  allowed_scripts: {{list .Dashboard.AllowedScripts}}
-  # Device classes dashboards may never act on, whatever the lists above
-  # allow: garage doors, gates, and motorized doors. [] allows them.
-  blocked_device_classes: {{list .Dashboard.BlockedDeviceClasses}}
-
 agent:
   # openai or anthropic. Set the matching OPENAI_API_KEY or ANTHROPIC_API_KEY in .env.
   provider: {{q .Agent.Provider}}

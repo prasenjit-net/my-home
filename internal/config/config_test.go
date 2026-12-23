@@ -48,11 +48,6 @@ func TestRenderReadsBack(t *testing.T) {
 	cfg.Server.ReadTimeout = 90 * time.Second
 	cfg.Tasks.LateGrace = 2 * time.Hour
 	cfg.Tasks.AllowedEntities = []string{"light.*", "switch.a,b", "*"}
-	cfg.Dashboard.AllowedActions = []string{"light.*", "scene.turn_on"}
-	cfg.Dashboard.AllowedEntities = []string{"light.kitchen_*", "scene.*"}
-	cfg.Dashboard.AllowedPictures = []string{"camera.front_*"}
-	cfg.Dashboard.AllowedScripts = []string{"script.wind_down"}
-	cfg.Dashboard.BlockedDeviceClasses = []string{"garage"}
 	cfg.Agent = AgentConfig{Provider: "anthropic", Model: "claude-sonnet-5-5"}
 	cfg.Server.AllowedHosts = []string{"myhome.lan", "home.example.com"}
 	cfg.Server.ClientIPHeader = "CF-Connecting-IP"

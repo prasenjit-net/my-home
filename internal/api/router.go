@@ -89,13 +89,10 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 		Build: build.Version + " " + build.Commit + " " + build.BuildDate, Done: deps.Stopping,
 	})
 	r.Get("/home/stream", stream.ServeHTTP)
-	control := homeassistant.NewControlHandler(deps.Home, homeassistant.Allowlist{
-		Actions: cfg.Dashboard.AllowedActions, Entities: cfg.Dashboard.AllowedEntities, Scripts: cfg.Dashboard.AllowedScripts,
-		BlockedDeviceClasses: cfg.Dashboard.BlockedDeviceClasses,
-	}, logger)
+	control := homeassistant.NewControlHandler(deps.Home, logger)
 	// Refuse calls from other sites' pages: a device switch is worth forging.
 	r.With(http.NewCrossOriginProtection().Handler).Post("/home/services/{domain}/{service}", control.CallService)
-	media := homeassistant.NewMediaHandler(deps.Home, cfg.Dashboard.AllowedPictures, logger)
+	media := homeassistant.NewMediaHandler(deps.Home, logger)
 	r.Get("/home/entities/{entity_id}/picture", media.Picture)
 	r.Get("/home/entities/{entity_id}/forecast", media.Forecast)
 	r.Get("/home/activity", media.Activity)

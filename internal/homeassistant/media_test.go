@@ -13,9 +13,9 @@ import (
 	"github.com/prasenjit-net/my-home/internal/homeassistant/hatest"
 )
 
-func mediaServer(t *testing.T, client *Client, pictures []string, now time.Time) *httptest.Server {
+func mediaServer(t *testing.T, client *Client, now time.Time) *httptest.Server {
 	t.Helper()
-	handler := NewMediaHandler(client, pictures, quietLogger())
+	handler := NewMediaHandler(client, quietLogger())
 	handler.now = func() time.Time { return now }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/home/entities/{entity_id}/picture", handler.Picture)
@@ -44,7 +44,7 @@ func TestPictureProxiesHomeAssistantPictures(t *testing.T) {
 	fake.SetState("light.kitchen", "on", nil)
 	client := startClient(t, fake)
 	waitFor(t, "initial sync", client.Synced)
-	server := mediaServer(t, client, []string{"camera.front_*", "media_player.*", "person.*", "light.*"}, time.Now())
+	server := mediaServer(t, client, time.Now())
 
 	response, body := get(t, server, "/api/home/entities/camera.front_door/picture")
 	if response.StatusCode != http.StatusOK || body != string(hatest.Picture) || response.Header.Get("Content-Type") != "image/jpeg" {
@@ -58,11 +58,10 @@ func TestPictureProxiesHomeAssistantPictures(t *testing.T) {
 		entity string
 		status int
 	}{
-		{"camera.indoor", http.StatusForbidden},       // not in the allowlist
+		{"camera.indoor", http.StatusOK},              // any entity's picture
 		{"media_player.web", http.StatusNotFound},     // the browser can load it itself
 		{"person.away", http.StatusNotFound},          // not a Home Assistant API path
 		{"light.kitchen", http.StatusNotFound},        // no picture at all
-		{"camera.not_there", http.StatusForbidden},    // matches no pattern
 		{"media_player.missing", http.StatusNotFound}, // unknown entity
 	} {
 		if response, body := get(t, server, "/api/home/entities/"+tc.entity+"/picture"); response.StatusCode != tc.status {
@@ -106,7 +105,7 @@ func TestActivityListsWhatHappenedNewestFirst(t *testing.T) {
 		{State: "locked", At: now.Add(-50 * time.Minute)},
 	})
 	client := NewClient(fake.URL, hatest.Token, quietLogger())
-	handler := NewMediaHandler(client, nil, quietLogger())
+	handler := NewMediaHandler(client, quietLogger())
 	handler.now = func() time.Time { return now }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/home/activity", handler.Activity)

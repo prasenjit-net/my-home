@@ -9,31 +9,12 @@ import (
 )
 
 type Config struct {
-	App       AppConfig       `mapstructure:"app" yaml:"app"`
-	Server    ServerConfig    `mapstructure:"server" yaml:"server"`
-	Logging   LoggingConfig   `mapstructure:"logging" yaml:"logging"`
-	UI        UIConfig        `mapstructure:"ui" yaml:"ui"`
-	Tasks     TasksConfig     `mapstructure:"tasks" yaml:"tasks"`
-	Dashboard DashboardConfig `mapstructure:"dashboard" yaml:"dashboard"`
-	Agent     AgentConfig     `mapstructure:"agent" yaml:"agent"`
-}
-
-// DashboardConfig limits what dashboards may control. A pattern is an exact
-// name, or a prefix ending in *: "light.*" matches a domain, "*" everything.
-type DashboardConfig struct {
-	AllowedActions  []string `mapstructure:"allowed_actions" yaml:"allowed_actions"`
-	AllowedEntities []string `mapstructure:"allowed_entities" yaml:"allowed_entities"`
-	// AllowedPictures lists the entities whose pictures, such as camera
-	// snapshots, dashboards may show.
-	AllowedPictures []string `mapstructure:"allowed_pictures" yaml:"allowed_pictures"`
-	// AllowedScripts lists the scripts dashboards may start and stop. A
-	// script can do anything, so name each one: patterns in AllowedActions
-	// and AllowedEntities do not reach them.
-	AllowedScripts []string `mapstructure:"allowed_scripts" yaml:"allowed_scripts"`
-	// BlockedDeviceClasses are device classes dashboards may never act on,
-	// whatever the patterns above allow: by default garage doors, gates,
-	// and motorized doors, whose entity names may not say what they are.
-	BlockedDeviceClasses []string `mapstructure:"blocked_device_classes" yaml:"blocked_device_classes"`
+	App     AppConfig     `mapstructure:"app" yaml:"app"`
+	Server  ServerConfig  `mapstructure:"server" yaml:"server"`
+	Logging LoggingConfig `mapstructure:"logging" yaml:"logging"`
+	UI      UIConfig      `mapstructure:"ui" yaml:"ui"`
+	Tasks   TasksConfig   `mapstructure:"tasks" yaml:"tasks"`
+	Agent   AgentConfig   `mapstructure:"agent" yaml:"agent"`
 }
 
 // AgentConfig chooses the model behind the Agent. API keys stay in the
@@ -126,15 +107,6 @@ func Default() Config {
 			LateGrace:            15 * time.Minute,
 			ShutdownDrain:        10 * time.Second,
 		},
-		Dashboard: DashboardConfig{
-			// What the dashboards use: Lights switches lights and runs
-			// scenes, and Climate sets thermostats.
-			AllowedActions:       []string{"light.*", "climate.*", "scene.turn_on"},
-			AllowedEntities:      []string{"*"},
-			AllowedPictures:      []string{"*"},
-			AllowedScripts:       []string{},
-			BlockedDeviceClasses: []string{"garage", "gate", "door"},
-		},
 		Agent: AgentConfig{Provider: "openai"},
 	}
 }
@@ -172,11 +144,6 @@ func SetDefaults(v *viper.Viper) {
 	v.SetDefault("tasks.allowed_notifications", defaults.Tasks.AllowedNotifications)
 	v.SetDefault("tasks.late_grace", defaults.Tasks.LateGrace)
 	v.SetDefault("tasks.shutdown_drain", defaults.Tasks.ShutdownDrain)
-	v.SetDefault("dashboard.allowed_actions", defaults.Dashboard.AllowedActions)
-	v.SetDefault("dashboard.allowed_entities", defaults.Dashboard.AllowedEntities)
-	v.SetDefault("dashboard.allowed_pictures", defaults.Dashboard.AllowedPictures)
-	v.SetDefault("dashboard.allowed_scripts", defaults.Dashboard.AllowedScripts)
-	v.SetDefault("dashboard.blocked_device_classes", defaults.Dashboard.BlockedDeviceClasses)
 	v.SetDefault("agent.provider", defaults.Agent.Provider)
 	v.SetDefault("agent.model", defaults.Agent.Model)
 }

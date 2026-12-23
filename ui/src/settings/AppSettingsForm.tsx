@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { card, errorText, input, label, primaryButton, secondaryButton } from '../auth/styles'
+import Select from '../components/Select'
 import {
   SettingsError, settingsApi, waitForServer,
   type SecretName, type SettingsResponse, type SettingsValues,
@@ -100,10 +101,10 @@ function Form({ data }: { data: SettingsResponse }) {
             <input className={input} value={values.name} onChange={(e) => set('name', e.target.value)} required />
           </Field>
           <Field label="Environment" error={fields.env}>
-            <select className={input} value={values.env} onChange={(e) => set('env', e.target.value)}>
+            <Select value={values.env} onChange={(e) => set('env', e.target.value)}>
               <option>production</option>
               <option>development</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <Field label="Address people open my-home at" hint="Notifications link to it, such as https://home.example.com." error={fields.url}>
@@ -133,9 +134,9 @@ function Form({ data }: { data: SettingsResponse }) {
       <Section title="Agent">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Model provider" error={fields.provider}>
-            <select className={input} value={values.provider} onChange={(e) => set('provider', e.target.value)}>
+            <Select value={values.provider} onChange={(e) => set('provider', e.target.value)}>
               {data.providers.map((p) => <option key={p.Name} value={p.Name}>{p.Label}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="Model" hint="Empty uses the default." error={fields.model}>
             <input className={input} value={values.model} placeholder={provider?.DefaultModel} onChange={(e) => set('model', e.target.value)} />
@@ -173,12 +174,12 @@ function Form({ data }: { data: SettingsResponse }) {
         )}
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Log level" error={fields.logLevel}>
-            <select className={input} value={values.logLevel} onChange={(e) => set('logLevel', e.target.value)}>
+            <Select value={values.logLevel} onChange={(e) => set('logLevel', e.target.value)}>
               <option>debug</option>
               <option>info</option>
               <option>warn</option>
               <option>error</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Database file" hint="Fixed: moving it would leave your data behind.">
             <input className={clsx(input, 'opacity-70')} value={data.values.database} readOnly />

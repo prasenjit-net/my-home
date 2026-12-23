@@ -5,6 +5,7 @@ import { CheckCheck, LayoutTemplate, ListChecks, MessageSquare } from 'lucide-re
 import SectionHeader from '../components/SectionHeader'
 import OutcomeBadge from '../components/OutcomeBadge'
 import HomeAssistantHealth from '../components/HomeAssistantHealth'
+import Select from '../components/Select'
 import { formatTime, outcomeLabels, tasksApi, type TemplateParameter } from '../services/tasks'
 
 function describeParameter(parameter: TemplateParameter) {
@@ -84,9 +85,9 @@ export default function TasksPage() {
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-2">
               State
-              <select value={state} onChange={(event) => setState(event.target.value)} className="rounded-lg border border-gray-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900">
+              <Select value={state} onChange={(event) => setState(event.target.value)} size="xs" inline>
                 {states.map((value) => <option key={value} value={value}>{value || 'All'}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={problemsOnly} onChange={(event) => setProblemsOnly(event.target.checked)} />

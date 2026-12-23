@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Make only the calls the dashboards make
+- Release the Home Assistant add-on 0.3.0
+
 ## 0.3.0
 
 - Stop filtering what dashboards call

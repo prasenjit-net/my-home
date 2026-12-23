@@ -1,7 +1,7 @@
 # Home Assistant add-on manifest. The Supervisor pulls
 # prasenjitnet/my-home-addon:<version>, so `version` must be a released tag.
 name: my-home
-version: "0.3.0"
+version: "0.3.1"
 slug: my_home
 description: Live dashboards, tasks, and an AI assistant with voice for your home
 url: https://github.com/prasenjit-net/my-home

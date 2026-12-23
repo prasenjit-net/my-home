@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BedDouble, Laptop, Sofa, type LucideIcon } from 'lucide-react'
 import { useCallService, useEntities } from '../../home/hooks'
-import { isUnavailable, listAttr, numberAttr, stringAttr } from '../../home/tiles/entity'
+import { isUnavailable, listAttr, numberAttr, stringAttr } from '../../home/entity'
 import type { Entity } from '../../home/types'
 
 /** Which windows of the drawn house a zone lights. */

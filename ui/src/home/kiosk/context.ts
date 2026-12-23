@@ -1,10 +1,8 @@
 import { createContext, useContext } from 'react'
-import type { KioskOptions } from './options'
 
 export interface KioskSettings {
   /** True when the dashboard was opened with ?kiosk. */
   enabled: boolean
-  options?: KioskOptions
 }
 
 export const KioskContext = createContext<KioskSettings>({ enabled: false })

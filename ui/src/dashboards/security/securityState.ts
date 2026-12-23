@@ -1,5 +1,5 @@
 import { useEntities, useHomeConnection } from '../../home/hooks'
-import { isUnavailable, nameOf } from '../../home/tiles/entity'
+import { isUnavailable, nameOf } from '../../home/entity'
 import type { Entity } from '../../home/types'
 import type { RGB } from '../scene/sky'
 import { alarms, cameras, entries, hazards, people, type AlarmDef, type CameraDef, type EntryDef, type HazardDef } from './site'

@@ -1,5 +1,5 @@
 import { Wind } from 'lucide-react'
-import { formatNumber } from '../../home/tiles/entity'
+import { formatNumber } from '../../home/entity'
 import type { ForecastEntry } from '../../home/media'
 import { conditionIcons, conditionLabel, fallbackIcons } from './conditions'
 import './scene.css'

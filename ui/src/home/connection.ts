@@ -6,8 +6,8 @@ const MIN_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 30000
 
 export interface StreamOptions {
-  /** The entities to follow, or 'all'. */
-  follow: string[] | 'all'
+  /** The entities to follow. */
+  follow: string[]
   /** Called when the server reports a different build than it did at first. */
   onNewBuild?: () => void
 }
@@ -20,8 +20,7 @@ export interface StreamOptions {
  * sleeping tablet wakes or comes back online.
  */
 export function openHomeStream(store: HomeStore, options: StreamOptions) {
-  const query = options.follow === 'all' ? '' : `?entities=${options.follow.map(encodeURIComponent).join(',')}`
-  const url = `${API_BASE}/home/stream${query}`
+  const url = `${API_BASE}/home/stream?entities=${options.follow.map(encodeURIComponent).join(',')}`
   let source: EventSource | null = null
   let retry: ReturnType<typeof setTimeout> | undefined
   let backoff = MIN_BACKOFF_MS

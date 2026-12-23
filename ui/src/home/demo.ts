@@ -1,5 +1,5 @@
 import type { ForecastEntry } from './media'
-import { kelvinToRgb } from './tiles/color'
+import { kelvinToRgb } from './color'
 import type { HomeStore } from './store'
 import type { HassState, ServiceData } from './types'
 
@@ -10,9 +10,9 @@ const asIds = (value: ServiceData['entity_id']) => (Array.isArray(value) ? value
 const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 
 /**
- * Runs a page against a pretend home instead of Home Assistant, for the
- * gallery and for designing dashboards away from home. Service calls change
- * the pretend entities the way Home Assistant would, after a short delay.
+ * Runs a dashboard against a pretend home instead of Home Assistant, to try
+ * it, or design it, away from home. Service calls change the pretend
+ * entities the way Home Assistant would, after a short delay.
  */
 export function startDemo(store: HomeStore, states: HassState[]) {
   const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -25,24 +25,6 @@ export function startDemo(store: HomeStore, states: HassState[]) {
     states: states.map(stamp),
   })
 
-  // A day of made-up readings for trend lines: a slow wave plus noise, the
-  // same each time for the same entity.
-  store.demoHistory = (id, hours) => {
-    const current = Number(store.getEntity(id)?.state)
-    if (!Number.isFinite(current)) return []
-    let seed = [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0)
-    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    const end = Date.now()
-    const steps = 96
-    return Array.from({ length: steps }, (_, index): [number, number] => {
-      const at = end - hours * 3600000 + (index / steps) * hours * 3600000
-      const wave = Math.sin((index / steps) * Math.PI * 2 + seed) * 0.25
-      return [at, Math.max(0, current * (1 + wave + (random() - 0.5) * 0.15))]
-    })
-  }
-
-  // A forecast around the weather entity's temperature: a daily swing, the
-  // same each time.
   // Activity from each entity's demo_activity attribute: a list of
   // { minutes (ago), state, event_type }.
   store.demoActivity = (ids, hours) => {
@@ -61,6 +43,8 @@ export function startDemo(store: HomeStore, states: HassState[]) {
       .sort((a, b) => b.at.localeCompare(a.at))
   }
 
+  // A forecast around the weather entity's temperature: a daily swing, the
+  // same each time.
   store.demoForecast = (id, kind) => {
     const weather = store.getEntity(id)
     const base = num(weather?.attributes.temperature, 8)
@@ -91,21 +75,6 @@ export function startDemo(store: HomeStore, states: HassState[]) {
     }))
   }
 
-  // Power readings drift, so live tiles and trend lines move.
-  const drift = setInterval(() => {
-    for (const state of states) {
-      if (state.attributes.device_class !== 'power') continue
-      const current = Number(store.getEntity(state.entity_id)?.state)
-      if (!Number.isFinite(current)) continue
-      const next = Math.max(0, current * (1 + (Math.random() - 0.5) * 0.12))
-      const updated = now()
-      store.applyChange({
-        entity_id: state.entity_id,
-        state: { ...store.getEntity(state.entity_id)!, state: next.toFixed(0), last_updated: updated, last_changed: updated },
-      })
-    }
-  }, 5000)
-
   store.serviceHandler = async (domain, service, data) => {
     const { entity_id: target, ...fields } = data
     const changes = asIds(target).flatMap((id) => {
@@ -128,9 +97,7 @@ export function startDemo(store: HomeStore, states: HassState[]) {
   }
 
   return () => {
-    clearInterval(drift)
     store.serviceHandler = undefined
-    store.demoHistory = undefined
     store.demoForecast = undefined
     store.demoActivity = undefined
     for (const timer of timers) {
@@ -142,12 +109,10 @@ export function startDemo(store: HomeStore, states: HassState[]) {
 function simulate(domain: string, service: string, fields: Record<string, unknown>, current: HassState): HassState | null {
   const attributes = { ...current.attributes }
   const next = (state: string) => ({ ...current, state, attributes })
-  const on = current.state === 'on'
 
   switch (`${domain}.${service}`) {
     case 'light.turn_on':
       if ('brightness_pct' in fields) attributes.brightness = Math.round((num(fields.brightness_pct, 100) / 100) * 255)
-      if ('brightness' in fields) attributes.brightness = num(fields.brightness, 255)
       if ('rgb_color' in fields) attributes.rgb_color = fields.rgb_color
       if ('color_temp_kelvin' in fields) {
         attributes.color_temp_kelvin = fields.color_temp_kelvin
@@ -158,44 +123,10 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
       return next('on')
     case 'light.turn_off':
       return next('off')
-    case 'light.toggle':
-      return on ? next('off') : (simulate('light', 'turn_on', {}, current) as HassState)
-    case 'switch.turn_on':
-    case 'input_boolean.turn_on':
-    case 'fan.turn_on':
-      if ('percentage' in fields) attributes.percentage = num(fields.percentage, 50)
-      return next('on')
-    case 'switch.turn_off':
-    case 'input_boolean.turn_off':
-    case 'fan.turn_off':
-      return next('off')
-    case 'switch.toggle':
-    case 'input_boolean.toggle':
-    case 'fan.toggle':
-      return next(on ? 'off' : 'on')
-    case 'fan.set_percentage': {
-      const percentage = num(fields.percentage, 0)
-      attributes.percentage = percentage
-      return next(percentage > 0 ? 'on' : 'off')
-    }
-    case 'cover.open_cover':
-      attributes.current_position = 100
-      return next('open')
-    case 'cover.close_cover':
-      attributes.current_position = 0
-      return next('closed')
-    case 'cover.stop_cover':
-      return next(num(attributes.current_position, 0) > 0 ? 'open' : 'closed')
-    case 'cover.set_cover_position': {
-      const position = num(fields.position, 0)
-      attributes.current_position = position
-      return next(position > 0 ? 'open' : 'closed')
-    }
     case 'climate.set_temperature': {
-      if ('temperature' in fields) attributes.temperature = num(fields.temperature, num(attributes.temperature, 20))
-      const mode = typeof fields.hvac_mode === 'string' ? fields.hvac_mode : current.state
-      attributes.hvac_action = climateAction(mode, attributes)
-      return next(mode)
+      attributes.temperature = num(fields.temperature, num(attributes.temperature, 20))
+      attributes.hvac_action = climateAction(current.state, attributes)
+      return next(current.state)
     }
     case 'climate.set_hvac_mode': {
       const mode = String(fields.hvac_mode)
@@ -206,25 +137,9 @@ function simulate(domain: string, service: string, fields: Record<string, unknow
       attributes.hvac_action = climateAction(mode, attributes)
       return next(mode)
     }
-    case 'media_player.media_play_pause':
-      return next(current.state === 'playing' ? 'paused' : 'playing')
-    case 'media_player.media_play':
-      return next('playing')
-    case 'media_player.media_pause':
-      return next('paused')
-    case 'media_player.media_next_track':
-    case 'media_player.media_previous_track':
-      return next(current.state)
-    case 'media_player.volume_set':
-      attributes.volume_level = num(fields.volume_level, 0.5)
-      return next(current.state)
-    case 'media_player.volume_mute':
-      attributes.is_volume_muted = Boolean(fields.is_volume_muted)
-      return next(current.state)
     case 'scene.turn_on':
       return { ...current, state: new Date().toISOString() }
     case 'script.turn_on':
-    case 'script.turn_off':
       // A pretend script finishes at once.
       return next('off')
     default:

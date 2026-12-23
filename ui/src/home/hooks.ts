@@ -52,12 +52,6 @@ export function useEntities(ids: string[]): (Entity | undefined)[] {
   return useSyncExternalStore(subscribe, read)
 }
 
-/** Every entity ID the page has, sorted. Pages that follow 'all' use it. */
-export function useEntityIds(): string[] {
-  const store = useHomeStore()
-  return useSyncExternalStore(store.subscribeIds, store.getIds)
-}
-
 /** Whether the page is streaming, and Home Assistant's connection status. */
 export function useHomeConnection(): HomeConnection {
   const store = useHomeStore()

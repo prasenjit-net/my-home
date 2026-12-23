@@ -21,8 +21,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { kelvinToRgb } from '../../home/tiles/color'
-import Slider from '../../home/tiles/Slider'
+import { kelvinToRgb } from '../../home/color'
+import Slider from './Slider'
 import { mix, rgb, type RGB } from '../scene/sky'
 import type { LightActions, LightState, RoomState } from './lightState'
 import { usePress } from './press'

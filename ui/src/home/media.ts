@@ -11,7 +11,7 @@ function hash(text: string) {
 }
 
 /**
- * The URL for an entity's picture: album art, a person's photo, or a camera
+ * The URL for an entity's picture: a person's photo, or a camera
  * snapshot. Home Assistant's own pictures need its token, so they come
  * through my-home; full URLs elsewhere load directly. Pass version to fetch
  * a fresh copy, such as the time for a camera.
@@ -21,9 +21,6 @@ export function pictureUrl(entityId: string, picture: string | undefined, versio
   if (/^(https?:\/\/|data:image\/)/.test(picture)) return picture
   return `${API_BASE}/home/entities/${entityId}/picture?v=${version ?? hash(picture)}`
 }
-
-/** [unix milliseconds, value] pairs, oldest first. */
-export type HistoryPoints = [number, number][]
 
 /** One stretch of a weather forecast. Integrations leave out what they do
  * not know. See internal/homeassistant/forecast.go. */
@@ -50,11 +47,4 @@ export async function fetchForecast(entityId: string, kind: ForecastKind, signal
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   const body = (await response.json()) as { forecast?: ForecastEntry[] }
   return body.forecast ?? []
-}
-
-export async function fetchHistory(entityId: string, hours: number, signal?: AbortSignal): Promise<HistoryPoints> {
-  const response = await fetch(`${API_BASE}/home/entities/${entityId}/history?hours=${hours}`, { signal })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const body = (await response.json()) as { points?: HistoryPoints }
-  return body.points ?? []
 }

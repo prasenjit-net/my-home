@@ -4,8 +4,8 @@ import { useHomeError } from '../hooks'
 
 const DISMISS_AFTER_MS = 6000
 
-/** Shows why the latest change failed. The tile has already gone back to
- * Home Assistant's state. */
+/** Shows why the latest change failed. The dashboard has already gone back
+ * to Home Assistant's state. */
 export default function ErrorToast() {
   const [error, dismiss] = useHomeError()
 

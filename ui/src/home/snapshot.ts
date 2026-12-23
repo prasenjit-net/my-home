@@ -3,8 +3,8 @@ import { pictureUrl } from './media'
 
 /**
  * Loads a camera's snapshot every few seconds while the page is visible.
- * The new picture replaces the old one only once it has loaded, so the tile
- * never flashes blank.
+ * The new picture replaces the old one only once it has loaded, so the
+ * camera never flashes blank.
  */
 export function useSnapshot(id: string, picture: string | undefined, seconds: number) {
   const [shown, setShown] = useState<{ src: string; at: number }>()

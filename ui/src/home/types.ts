@@ -32,7 +32,7 @@ export interface StateChange {
   state: HassState | null
 }
 
-/** An entity as a tile sees it: Home Assistant's state, or the state a tap
+/** An entity as a dashboard sees it: Home Assistant's state, or the state a tap
  * asked for until Home Assistant confirms it. */
 export interface Entity extends HassState {
   /** True while a change this page asked for is waiting for confirmation. */

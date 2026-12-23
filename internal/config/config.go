@@ -24,7 +24,7 @@ type DashboardConfig struct {
 	AllowedActions  []string `mapstructure:"allowed_actions" yaml:"allowed_actions"`
 	AllowedEntities []string `mapstructure:"allowed_entities" yaml:"allowed_entities"`
 	// AllowedPictures lists the entities whose pictures, such as camera
-	// snapshots and album art, dashboards may show.
+	// snapshots, dashboards may show.
 	AllowedPictures []string `mapstructure:"allowed_pictures" yaml:"allowed_pictures"`
 	// AllowedScripts lists the scripts dashboards may start and stop. A
 	// script can do anything, so name each one: patterns in AllowedActions
@@ -127,10 +127,9 @@ func Default() Config {
 			ShutdownDrain:        10 * time.Second,
 		},
 		Dashboard: DashboardConfig{
-			AllowedActions: []string{
-				"light.*", "switch.*", "fan.*", "cover.*", "climate.*", "media_player.*",
-				"input_boolean.*", "scene.turn_on",
-			},
+			// What the dashboards use: Lights switches lights and runs
+			// scenes, and Climate sets thermostats.
+			AllowedActions:       []string{"light.*", "climate.*", "scene.turn_on"},
 			AllowedEntities:      []string{"*"},
 			AllowedPictures:      []string{"*"},
 			AllowedScripts:       []string{},

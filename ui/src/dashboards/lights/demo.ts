@@ -1,4 +1,4 @@
-import { kelvinToRgb } from '../../home/tiles/color'
+import { kelvinToRgb } from '../../home/color'
 import type { HassState } from '../../home/types'
 import { rooms } from './rooms'
 

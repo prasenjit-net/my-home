@@ -30,9 +30,9 @@ interface Override {
 const updatedAt = (state: HassState | undefined) => (state ? Date.parse(state.last_updated) || 0 : 0)
 
 /**
- * HomeStore holds what one dashboard knows about Home Assistant. Tiles read
- * single entities through useEntity, so a change re-renders only the tiles
- * that show it. Every value handed out is cached until it changes, as
+ * HomeStore holds what one dashboard knows about Home Assistant. Components
+ * read single entities through useEntity, so a change re-renders only the
+ * components that show it. Every value handed out is cached until it changes, as
  * useSyncExternalStore requires.
  */
 export class HomeStore {
@@ -43,9 +43,6 @@ export class HomeStore {
 
   private connection: HomeConnection = { stream: 'connecting', stale: true }
   private connectionListeners = new Set<Listener>()
-
-  private ids: string[] = []
-  private idsListeners = new Set<Listener>()
 
   private error: HomeError | null = null
   private errorListeners = new Set<Listener>()
@@ -58,8 +55,6 @@ export class HomeStore {
 
   /** Replaces the server for demo pages: called instead of POSTing. */
   serviceHandler?: (domain: string, service: string, data: ServiceData) => Promise<void>
-  /** Replaces the server's history for demo pages. */
-  demoHistory?: (entityId: string, hours: number) => [number, number][]
   /** Replaces the server's weather forecasts for demo pages. */
   demoForecast?: (entityId: string, kind: ForecastKind) => ForecastEntry[]
   /** Replaces the server's activity for demo pages. */
@@ -104,11 +99,6 @@ export class HomeStore {
     }
   }
 
-  /** Every entity ID the page has, sorted. */
-  getIds = () => this.ids
-
-  subscribeIds = (listener: Listener) => subscribe(this.idsListeners, listener)
-
   applySnapshot(snapshot: Snapshot) {
     this.build = snapshot.build
     const previous = this.states
@@ -122,13 +112,11 @@ export class HomeStore {
         this.changed(id)
       }
     }
-    this.refreshIds()
     this.setConnection('live', snapshot.status)
   }
 
   applyChange(change: StateChange) {
     const id = change.entity_id
-    const known = this.states.has(id)
     if (change.state) {
       this.states.set(id, change.state)
       this.confirm(id, change.state)
@@ -137,9 +125,6 @@ export class HomeStore {
       this.clearOverride(id)
     }
     this.changed(id)
-    if (known !== Boolean(change.state)) {
-      this.refreshIds()
-    }
   }
 
   applyStatus(status: HomeAssistantStatus) {
@@ -256,8 +241,8 @@ export class HomeStore {
     }
   }
 
-  // Tracking: tiles say which entities they show, so the stream can follow
-  // only those.
+  // Tracking: components say which entities they show, so the stream can
+  // follow only those.
 
   track(id: string) {
     const count = this.tracked.get(id) ?? 0
@@ -293,14 +278,6 @@ export class HomeStore {
     const listeners = this.entityListeners.get(id)
     if (listeners) {
       notify(listeners)
-    }
-  }
-
-  private refreshIds() {
-    const ids = [...this.states.keys()].sort(byId)
-    if (ids.length !== this.ids.length || ids.some((id, index) => id !== this.ids[index])) {
-      this.ids = ids
-      notify(this.idsListeners)
     }
   }
 }

@@ -1,6 +1,6 @@
 import { CircleCheck, Droplets, Fan, Flame, House, Power, Snowflake, SunSnow, ThermometerSun, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useEntity } from '../../home/hooks'
-import { formatNumber, isUnavailable } from '../../home/tiles/entity'
+import { formatNumber, isUnavailable } from '../../home/entity'
 import { Minus, Plus } from 'lucide-react'
 import { useSetMode, useSetpoint, type ZoneState } from './zones'
 

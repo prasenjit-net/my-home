@@ -19,7 +19,6 @@ func mediaServer(t *testing.T, client *Client, pictures []string, now time.Time)
 	handler.now = func() time.Time { return now }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/home/entities/{entity_id}/picture", handler.Picture)
-	mux.HandleFunc("GET /api/home/entities/{entity_id}/history", handler.History)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return server
@@ -69,71 +68,6 @@ func TestPictureProxiesHomeAssistantPictures(t *testing.T) {
 		if response, body := get(t, server, "/api/home/entities/"+tc.entity+"/picture"); response.StatusCode != tc.status {
 			t.Errorf("%s: status %d, want %d: %s", tc.entity, response.StatusCode, tc.status, body)
 		}
-	}
-}
-
-func TestHistoryReturnsNumericPoints(t *testing.T) {
-	fake := hatest.New(t)
-	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	fake.SetHistory("sensor.grid_power", []hatest.HistoryState{
-		{State: "0.5", At: now.Add(-30 * time.Hour)}, // in effect before the period starts
-		{State: "unavailable", At: now.Add(-3 * time.Hour)},
-		{State: "1.25", At: now.Add(-2 * time.Hour)},
-		{State: "0.75", At: now.Add(-time.Hour)},
-	})
-	client := NewClient(fake.URL, hatest.Token, quietLogger())
-	server := mediaServer(t, client, nil, now)
-
-	response, body := get(t, server, "/api/home/entities/sensor.grid_power/history?hours=24")
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("status %d: %s", response.StatusCode, body)
-	}
-	var result struct {
-		Points [][2]float64 `json:"points"`
-	}
-	if err := json.Unmarshal([]byte(body), &result); err != nil {
-		t.Fatal(err)
-	}
-	start := float64(now.Add(-24 * time.Hour).UnixMilli())
-	want := [][2]float64{{start, 0.5}, {float64(now.Add(-2 * time.Hour).UnixMilli()), 1.25}, {float64(now.Add(-time.Hour).UnixMilli()), 0.75}}
-	if len(result.Points) != len(want) {
-		t.Fatalf("points = %v, want %v", result.Points, want)
-	}
-	for i := range want {
-		if result.Points[i] != want[i] {
-			t.Errorf("point %d = %v, want %v", i, result.Points[i], want[i])
-		}
-	}
-	queries := fake.HistoryQueries()
-	if len(queries) != 1 || !strings.Contains(queries[0], "minimal_response") || !strings.Contains(queries[0], "no_attributes") {
-		t.Errorf("history query = %v", queries)
-	}
-
-	for _, query := range []string{"?hours=0", "?hours=169", "?hours=day"} {
-		if response, _ := get(t, server, "/api/home/entities/sensor.grid_power/history"+query); response.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: status %d, want 400", query, response.StatusCode)
-		}
-	}
-}
-
-func TestDownsampleAveragesIntoBuckets(t *testing.T) {
-	start := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
-	end := start.Add(4 * time.Hour)
-	var points []Point
-	for minute := range 240 {
-		points = append(points, Point{At: start.Add(time.Duration(minute) * time.Minute), Value: float64(minute / 60)})
-	}
-	out := downsample(points, start, end, 4)
-	if len(out) != 4 {
-		t.Fatalf("got %d points, want 4", len(out))
-	}
-	for i, point := range out {
-		if point.Value != float64(i) || !point.At.Equal(start.Add(time.Duration(i)*time.Hour+30*time.Minute)) {
-			t.Errorf("bucket %d = %+v", i, point)
-		}
-	}
-	if few := downsample(points[:3], start, end, 4); len(few) != 3 {
-		t.Errorf("short series changed: %v", few)
 	}
 }
 

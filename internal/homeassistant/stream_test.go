@@ -127,7 +127,7 @@ func TestStreamResendsSnapshotAfterResync(t *testing.T) {
 	fake.SetState("light.kitchen", "on", nil)
 	client := startClient(t, fake)
 	waitFor(t, "initial sync", client.Synced)
-	events, _ := openStream(t, NewStreamHandler(client, quietLogger(), StreamOptions{}), "", nil)
+	events, _ := openStream(t, NewStreamHandler(client, quietLogger(), StreamOptions{}), "?entities=light.kitchen", nil)
 	nextNamed(t, events, "snapshot")
 
 	// A change made while disconnected arrives only in the resync, never as
@@ -165,7 +165,7 @@ func TestStreamOutlivesWriteTimeout(t *testing.T) {
 	client := startClient(t, fake)
 	waitFor(t, "initial sync", client.Synced)
 	handler := NewStreamHandler(client, quietLogger(), StreamOptions{Heartbeat: 50 * time.Millisecond})
-	events, _ := openStream(t, handler, "", func(server *http.Server) { server.WriteTimeout = 200 * time.Millisecond })
+	events, _ := openStream(t, handler, "?entities=light.kitchen", func(server *http.Server) { server.WriteTimeout = 200 * time.Millisecond })
 	nextNamed(t, events, "snapshot")
 
 	time.Sleep(500 * time.Millisecond)
@@ -181,7 +181,7 @@ func TestStreamEndsWhenServerStops(t *testing.T) {
 	client := startClient(t, fake)
 	waitFor(t, "initial sync", client.Synced)
 	done := make(chan struct{})
-	events, _ := openStream(t, NewStreamHandler(client, quietLogger(), StreamOptions{Done: done}), "", nil)
+	events, _ := openStream(t, NewStreamHandler(client, quietLogger(), StreamOptions{Done: done}), "?entities=light.kitchen", nil)
 	nextNamed(t, events, "snapshot")
 	close(done)
 	select {
@@ -194,9 +194,9 @@ func TestStreamEndsWhenServerStops(t *testing.T) {
 	}
 }
 
-func TestStreamRejectsMalformedFilter(t *testing.T) {
+func TestStreamRejectsAMissingOrMalformedFilter(t *testing.T) {
 	handler := NewStreamHandler(NewClient("", "", quietLogger()), quietLogger(), StreamOptions{})
-	for _, query := range []string{"?entities=kitchen", "?entities=light.kitchen,Light.Hall", "?entities=,"} {
+	for _, query := range []string{"", "?entities=", "?entities=kitchen", "?entities=light.kitchen,Light.Hall", "?entities=,"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/home/stream"+query, nil))
 		if response.Code != http.StatusBadRequest {
@@ -207,7 +207,7 @@ func TestStreamRejectsMalformedFilter(t *testing.T) {
 
 func TestStreamNeverMovesAnEntityBackwards(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	s := &stream{w: recorder, control: http.NewResponseController(recorder)}
+	s := &stream{w: recorder, control: http.NewResponseController(recorder), filter: entityFilter{"light.kitchen": true}}
 	newer := time.Date(2026, 12, 1, 0, 0, 2, 0, time.UTC)
 	older, newest := newer.Add(-time.Second), newer.Add(time.Second)
 	if err := s.snapshot("", Status{}, []State{{EntityID: "light.kitchen", State: "on", LastUpdated: newer}}); err != nil {

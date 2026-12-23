@@ -1,6 +1,5 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import clsx from 'clsx'
-import type { Accent } from './color'
 
 interface SliderProps {
   value: number
@@ -11,7 +10,8 @@ interface SliderProps {
   /** Called once, when the drag ends or a key is pressed. */
   onCommit: (value: number) => void
   format?: (value: number) => string
-  accent?: Accent
+  /** The fill's colour, an "r g b" triple such as '251 191 36'. */
+  accent?: string
   disabled?: boolean
   className?: string
   /** A track that is itself the scale, such as warm to cool white: shown

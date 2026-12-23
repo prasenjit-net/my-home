@@ -140,15 +140,13 @@ func (h *StreamHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// entityFilter is nil for every entity.
+// entityFilter holds the entities a stream follows. A dashboard names the
+// ones it shows, so a stream never carries every entity.
 type entityFilter map[string]bool
 
-func (f entityFilter) has(entityID string) bool { return f == nil || f[entityID] }
+func (f entityFilter) has(entityID string) bool { return f[entityID] }
 
 func parseEntityFilter(raw string) (entityFilter, error) {
-	if strings.TrimSpace(raw) == "" {
-		return nil, nil
-	}
 	filter := entityFilter{}
 	for _, part := range strings.Split(raw, ",") {
 		id := strings.TrimSpace(part)

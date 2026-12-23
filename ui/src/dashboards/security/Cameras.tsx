@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { BellRing, VideoOff, X } from 'lucide-react'
 import { useEntity } from '../../home/hooks'
 import { useSnapshot } from '../../home/snapshot'
-import { isUnavailable, stringAttr } from '../../home/tiles/entity'
+import { isUnavailable, stringAttr } from '../../home/entity'
 import type { CameraDef } from './site'
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })

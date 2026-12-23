@@ -97,7 +97,6 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 	r.With(http.NewCrossOriginProtection().Handler).Post("/home/services/{domain}/{service}", control.CallService)
 	media := homeassistant.NewMediaHandler(deps.Home, cfg.Dashboard.AllowedPictures, logger)
 	r.Get("/home/entities/{entity_id}/picture", media.Picture)
-	r.Get("/home/entities/{entity_id}/history", media.History)
 	r.Get("/home/entities/{entity_id}/forecast", media.Forecast)
 	r.Get("/home/activity", media.Activity)
 	agentHandler := agent.New(agent.Options{
@@ -121,7 +120,7 @@ func mountProtected(r chi.Router, cfg config.Config, logger *slog.Logger, build 
 			respondJSON(w, http.StatusOK, map[string]any{
 				"service": cfg.App.Name,
 				"message": "API ready",
-				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/history", "/api/home/entities/{entity_id}/forecast", "/api/home/activity", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/users", "/api/settings", "/api/admin/backup", "/api/admin/restore", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
+				"routes":  []string{"/api/health", "/api/example", "/api/meta", "/api/voice/status", "/api/voice/conversation", "/api/home-assistant/status", "/api/home/stream", "/api/home/services/{domain}/{service}", "/api/dashboards/manifest", "/api/home/entities/{entity_id}/picture", "/api/home/entities/{entity_id}/forecast", "/api/home/activity", "/api/auth/me", "/api/auth/login", "/api/auth/sessions", "/api/users", "/api/settings", "/api/admin/backup", "/api/admin/restore", "/api/agent/status", "/api/agent/sessions", "/api/tasks", "/api/tasks/problems", "/api/runs/{id}"},
 			})
 		})
 	})

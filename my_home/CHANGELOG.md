@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Stop filtering what dashboards call
+- Give text boxes and selects one height and look
+- Keep only the Climate, Lights, and Security dashboards
+- Stop pointing Home Assistant users to restore elsewhere
+- Leave backups to Home Assistant when running as an add-on
+- Sign in Home Assistant users who open my-home from its sidebar
+- Release the Home Assistant add-on 0.2.2
+
 ## 0.2.2
 
 - Let requests through Home Assistant's ingress pass the host check

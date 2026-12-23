@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, FlaskConical, MessageSquare, Pause, Play } from 'lucide-react'
 import HomeAssistantHealth from '../components/HomeAssistantHealth'
 import OutcomeBadge from '../components/OutcomeBadge'
+import Select from '../components/Select'
 import { describeTemplate, formatTime, noticeKinds, outcomeLabels, tasksApi, type Notice, type Occurrence, type Snapshot, type TraceEntry } from '../services/tasks'
 
 const card = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900'
@@ -65,9 +66,9 @@ function DryRun({ id, triggers }: { id: string; triggers: string[] }) {
           {triggers.length > 1 && (
             <label className="text-xs">
               <span className="sr-only">Trigger</span>
-              <select className="min-h-10 rounded-xl border border-gray-300 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-900" value={trigger} onChange={(event) => setTrigger(event.target.value)}>
+              <Select size="sm" inline value={trigger} onChange={(event) => setTrigger(event.target.value)}>
                 {triggers.map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              </Select>
             </label>
           )}
           <button type="button" className={button} disabled={dry.isPending} onClick={() => dry.mutate()}><FlaskConical aria-hidden="true" className="h-4 w-4" /> Dry run</button>

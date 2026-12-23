@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -278,5 +279,31 @@ func TestIngressServesUnderHomeAssistantsPath(t *testing.T) {
 	}
 	if direct.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(direct.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Error("a forged header allowed framing")
+	}
+}
+
+func TestHomeAssistantUserSignsInThroughIngress(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "sup")
+	t.Setenv("MY_HOME_INGRESS_PROXIES", "")
+	app, err := startApp(t, filepath.Join(t.TempDir(), "my-home.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Stop(t.Context())
+	me := func(remote string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		req.RemoteAddr = remote
+		req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abcdEFGH_1234-xyz")
+		req.Header.Set("X-Remote-User-Id", "0123456789abcdef0123456789abcdef")
+		req.Header.Set("X-Remote-User-Name", "prasenjit")
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, req)
+		return res
+	}
+	if res := me("172.30.32.2:4000"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"source":"homeassistant"`) {
+		t.Errorf("through ingress = %d %s", res.Code, res.Body)
+	}
+	if res := me("192.168.1.9:4000"); res.Code != http.StatusUnauthorized {
+		t.Errorf("forged headers from elsewhere = %d %s", res.Code, res.Body)
 	}
 }

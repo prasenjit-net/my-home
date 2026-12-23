@@ -11,6 +11,25 @@ const formatTime = (value: string) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function AccountSettings() {
+  const { user } = useAuth()
+  if (user.source === 'homeassistant') {
+    return (
+      <section className={card} aria-labelledby="account-heading">
+        <h2 id="account-heading" className="text-base font-semibold text-gray-900 dark:text-slate-100">Account</h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
+          {user.display_name} · {user.username} · {user.role === 'admin' ? 'Admin' : 'User'}
+        </p>
+        <p className="mt-4 text-sm text-gray-600 dark:text-slate-300">
+          Home Assistant signed you in. Change your name or password, or sign out, in Home Assistant.
+        </p>
+      </section>
+    )
+  }
+  return <LocalAccountSettings />
+}
+
+/** A local account's password and signed-in devices. */
+function LocalAccountSettings() {
   const { user, signOut } = useAuth()
   const queryClient = useQueryClient()
   const sessions = useQuery({ queryKey: sessionsKey, queryFn: authApi.sessions })

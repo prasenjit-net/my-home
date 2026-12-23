@@ -18,12 +18,28 @@ const (
 
 func (r Role) Valid() bool { return r == RoleAdmin || r == RoleUser }
 
+// Source says where an account comes from.
+type Source string
+
+const (
+	// SourceLocal is an account kept here, which signs in with a password.
+	SourceLocal Source = "local"
+	// SourceHomeAssistant is a Home Assistant user. Home Assistant signs them
+	// in, and only requests that come through its sidebar are theirs.
+	SourceHomeAssistant Source = "homeassistant"
+)
+
+// homeAssistantPrefix starts the ID of a Home Assistant user, so it can never
+// be the ID of a local account, which starts with usr_.
+const homeAssistantPrefix = "ha_"
+
 // User is an account, without its password hash.
 type User struct {
 	ID                 string    `json:"id"`
 	Username           string    `json:"username"`
 	DisplayName        string    `json:"display_name"`
 	Role               Role      `json:"role"`
+	Source             Source    `json:"source"`
 	Disabled           bool      `json:"disabled"`
 	MustChangePassword bool      `json:"must_change_password"`
 	CreatedAt          time.Time `json:"created_at"`

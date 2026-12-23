@@ -2,11 +2,18 @@ import { API_BASE, handleResponse } from './api'
 
 export type Role = 'admin' | 'user'
 
+/**
+ * Where an account comes from: kept in my-home, with a password, or a Home
+ * Assistant user, whom Home Assistant signs in through its sidebar.
+ */
+export type Source = 'local' | 'homeassistant'
+
 export interface User {
   id: string
   username: string
   display_name: string
   role: Role
+  source: Source
   disabled: boolean
   must_change_password: boolean
   created_at: string

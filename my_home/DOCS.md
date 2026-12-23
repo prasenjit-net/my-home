@@ -6,9 +6,15 @@ Live dashboards, tasks, and an AI assistant with voice, for your Home Assistant.
 
 1. Start the add-on and click **my-home** in the sidebar (or **Open web UI** on the add-on page). With no configuration yet it starts in **setup mode**: Home Assistant has already signed you in as an admin, so there is no code to enter.
 2. Create the first my-home admin account and fill in the rest. The Home Assistant connection needs nothing: the add-on reaches Home Assistant through the Supervisor.
-3. **Save and start my-home** writes the settings to the add-on's data folder and starts the app. The page then reloads into it, and you sign in with the account you just made.
+3. **Save and start my-home** writes the settings to the add-on's data folder and starts the app. The page then reloads into it, already signed in as your Home Assistant user. The account you just made is for opening my-home outside the sidebar.
 
 Later, admins change everything except the Home Assistant connection and the port in **Settings › Configuration**. **Save and restart** applies the changes in a few seconds.
+
+## Who is signed in
+
+From the sidebar, my-home signs you in as the Home Assistant user you are signed in to Home Assistant as: there is no my-home sign-in, and no sign-out, which is Home Assistant's. Only Home Assistant's admins see my-home in the sidebar, so each of them is a my-home admin there. They don't appear under **Settings › Users**, which lists my-home's own accounts.
+
+Anywhere else, such as the host port below, you sign in with a my-home account. Replacing data that's already there with a backup asks for a my-home admin's password, so restore from there.
 
 ## Using my-home outside the sidebar
 

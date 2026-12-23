@@ -50,7 +50,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/me", h.me)
 	r.Group(func(r chi.Router) {
 		// Someone with a temporary password may use these to replace it.
-		r.Use(h.session(false))
+		r.Use(h.session(false), localOnly)
 		r.Post("/logout", h.logout)
 		r.Post("/password", h.changePassword)
 		r.Get("/sessions", h.sessions)
@@ -74,9 +74,54 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// localOnly, after session, refuses Home Assistant users what only a local
+// account has: a password, sessions, and signing out, which for them is
+// signing out of Home Assistant.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, _ := UserFrom(r.Context()); user.Source == SourceHomeAssistant {
+			writeError(w, http.StatusConflict, "Home Assistant signs you in here. Manage your account in Home Assistant.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// homeAssistantUser returns the Home Assistant user a request came from
+// through Home Assistant's sidebar. handled is false for any other request,
+// which signs in with a session cookie. Through the sidebar the cookie is
+// not used, so a local account is never mixed up with whoever Home
+// Assistant signed in. When handled, ok says whether user is set; when it is
+// not, a response has been written.
+func (h *Handler) homeAssistantUser(w http.ResponseWriter, r *http.Request) (user User, ok, handled bool) {
+	in, viaIngress := addon.IngressFrom(r.Context())
+	if !viaIngress || in.User == nil {
+		return User{}, false, false
+	}
+	if h.service == nil {
+		writeError(w, http.StatusServiceUnavailable, "my-home is starting. Try again in a moment.")
+		return User{}, false, true
+	}
+	user, err := h.service.HomeAssistantUser(r.Context(), in.User.ID, in.User.Name, in.User.DisplayName)
+	if err != nil {
+		h.logger.Error("record Home Assistant user", "error", err)
+		writeError(w, http.StatusInternalServerError, "Could not sign you in.")
+		return User{}, false, true
+	}
+	return user, true, true
+}
+
 func (h *Handler) session(fullAccess bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Home Assistant checks its own users on every request, so there
+			// is no session to watch.
+			if user, ok, handled := h.homeAssistantUser(w, r); handled {
+				if ok {
+					next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user, "")))
+				}
+				return
+			}
 			user, session, ok := h.authenticate(w, r)
 			if !ok {
 				return
@@ -209,6 +254,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	if h.service == nil {
 		writeError(w, http.StatusServiceUnavailable, "my-home is starting. Try again in a moment.")
+		return
+	}
+	if user, ok, handled := h.homeAssistantUser(w, r); handled {
+		if ok {
+			writeJSON(w, http.StatusOK, map[string]any{"user": user})
+		}
 		return
 	}
 	user, _, err := h.service.Authenticate(r.Context(), readToken(r))

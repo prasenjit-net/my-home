@@ -234,6 +234,9 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &retry):
 			writeRetry(w, retry)
 			return
+		case errors.Is(err, auth.ErrNoPassword):
+			writeError(w, http.StatusForbidden, "Replacing data that is here needs a my-home admin's password. Open my-home at its own address, sign in with a my-home admin account, and restore there.")
+			return
 		case errors.Is(err, auth.ErrWrongPassword):
 			h.logger.Warn("restore refused: wrong password", "by", user.Username)
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "The password is wrong.", "requires_password": true})

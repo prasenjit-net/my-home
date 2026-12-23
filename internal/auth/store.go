@@ -139,7 +139,7 @@ func scanUser(row scanner, extra ...any) (User, error) {
 		}
 		return User{}, err
 	}
-	user.Role, user.CreatedAt, user.UpdatedAt = Role(role), parseTime(created), parseTime(updated)
+	user.Role, user.Source, user.CreatedAt, user.UpdatedAt = Role(role), SourceLocal, parseTime(created), parseTime(updated)
 	return user, nil
 }
 
@@ -200,6 +200,34 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 		users = append(users, user)
 	}
 	return users, rows.Err()
+}
+
+// SaveHomeAssistantUser records a Home Assistant user's names as last seen.
+func (s *Store) SaveHomeAssistantUser(ctx context.Context, id, username, displayName string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO home_assistant_users (id, username, display_name, first_seen_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name, last_seen_at = excluded.last_seen_at`,
+		id, username, displayName, timestamp(now), timestamp(now))
+	return err
+}
+
+// HomeAssistantDisplayNames maps the IDs of the Home Assistant users seen so
+// far, as User.ID gives them, to their display names.
+func (s *Store) HomeAssistantDisplayNames(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, display_name FROM home_assistant_users`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[homeAssistantPrefix+id] = name
+	}
+	return names, rows.Err()
 }
 
 // CountActiveAdmins counts admins who are not disabled.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,9 @@ const (
 var (
 	ErrWrongPassword = errors.New("the current password is wrong")
 	ErrSamePassword  = errors.New("choose a password different from the current one")
+	// ErrNoPassword refuses something that needs a password, asked of a Home
+	// Assistant user, who has none here.
+	ErrNoPassword = errors.New("a Home Assistant user has no my-home password")
 )
 
 // RetryError refuses a sign-in that came too soon after failed ones.
@@ -67,6 +71,12 @@ type Service struct {
 	// dummyHash is checked when a username is unknown, so that the time a
 	// sign-in takes does not reveal which usernames exist.
 	dummyHash string
+
+	// haSeen holds the Home Assistant users recorded since start, with their
+	// names then, so a request writes only when someone new comes or a name
+	// changes.
+	haMu   sync.Mutex
+	haSeen map[string][2]string
 }
 
 func NewService(opts Options) (*Service, error) {
@@ -76,7 +86,7 @@ func NewService(opts Options) (*Service, error) {
 	s := &Service{
 		store: opts.Store, logger: opts.Logger, now: opts.Now, idle: opts.IdleTimeout, maxAge: opts.MaxAge,
 		userLimit: newLimiter(freeUserFailures), clientLimit: newLimiter(freeClientFailures),
-		checks: make(chan struct{}, concurrentChecks),
+		checks: make(chan struct{}, concurrentChecks), haSeen: map[string][2]string{},
 	}
 	if s.logger == nil {
 		s.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -210,6 +220,9 @@ func (s *Service) ChangePassword(ctx context.Context, user User, sessionID, curr
 // that cannot be undone, such as restoring a backup. Wrong passwords count
 // toward the same limit as failed sign-ins.
 func (s *Service) ConfirmPassword(ctx context.Context, user User, password string) error {
+	if user.Source == SourceHomeAssistant {
+		return ErrNoPassword
+	}
 	now := s.now()
 	key := "user:" + user.Username
 	if wait := s.userLimit.wait(key, now); wait > 0 {
@@ -305,11 +318,51 @@ func (s *Service) DisplayNames(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]string, len(users))
+	names, err := s.store.HomeAssistantDisplayNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, user := range users {
 		names[user.ID] = user.DisplayName
 	}
 	return names, nil
+}
+
+// HomeAssistantUser returns the user for someone Home Assistant signed in,
+// who opened my-home through its sidebar, and records their names. id is
+// Home Assistant's ID for them; username and displayName may be empty.
+//
+// They are admins: the add-on's panel_admin shows the sidebar entry to Home
+// Assistant's admins only, so no one else reaches my-home that way.
+func (s *Service) HomeAssistantUser(ctx context.Context, id, username, displayName string) (User, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return User{}, ErrNotFound
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		username = "ha-" + truncate(id, 8)
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		displayName = username
+	}
+	names := [2]string{username, displayName}
+	s.haMu.Lock()
+	defer s.haMu.Unlock()
+	if s.haSeen[id] != names {
+		if err := s.store.SaveHomeAssistantUser(ctx, id, username, displayName, s.now()); err != nil {
+			return User{}, err
+		}
+		if _, seen := s.haSeen[id]; !seen {
+			s.logger.Info("signed in through Home Assistant", "user", username)
+		}
+		s.haSeen[id] = names
+	}
+	return User{
+		ID: homeAssistantPrefix + id, Username: username, DisplayName: displayName,
+		Role: RoleAdmin, Source: SourceHomeAssistant,
+	}, nil
 }
 
 // verify checks a password once one of the concurrentChecks slots is free.

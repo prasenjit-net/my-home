@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // IngressProxiesEnv overrides which addresses count as the Supervisor's
@@ -25,7 +26,30 @@ var (
 	// add-on is served under Home Assistant, with no trailing slash.
 	ingressPath   = regexp.MustCompile(`^/api/hassio_ingress/[A-Za-z0-9_-]{8,128}$`)
 	forwardedHost = regexp.MustCompile(`^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?$`)
+	// remoteUserID is the form of a Home Assistant user ID: 32 hex digits
+	// today, with room for a change of form.
+	remoteUserID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
+
+// The Supervisor names the Home Assistant user who opened the add-on in these
+// headers, and drops any a browser sent itself. They are believed only on a
+// request from the ingress proxy.
+const (
+	remoteUserIDHeader          = "X-Remote-User-Id"
+	remoteUserNameHeader        = "X-Remote-User-Name"
+	remoteUserDisplayNameHeader = "X-Remote-User-Display-Name"
+)
+
+// RemoteUser is the Home Assistant user an ingress request came from.
+type RemoteUser struct {
+	// ID is Home Assistant's ID for the user.
+	ID string
+	// Name is the username they sign in to Home Assistant with. It may be
+	// empty, as it is for a user who signs in some other way.
+	Name string
+	// DisplayName is the name Home Assistant shows for them. It may be empty.
+	DisplayName string
+}
 
 // Ingress describes a request that came through Home Assistant's ingress.
 type Ingress struct {
@@ -36,6 +60,9 @@ type Ingress struct {
 	// https://home.example.com, when the proxy said so. It is empty
 	// otherwise.
 	Origin string
+	// User is who opened the add-on, when the Supervisor said so. Older
+	// versions of Home Assistant do not.
+	User *RemoteUser
 }
 
 // FromRequest reports whether r came through Home Assistant's ingress: from
@@ -63,7 +90,29 @@ func FromRequest(r *http.Request) (Ingress, bool) {
 	if forwarded := r.Header.Get("X-Forwarded-Host"); (proto == "http" || proto == "https") && forwardedHost.MatchString(forwarded) {
 		in.Origin = proto + "://" + forwarded
 	}
+	if id := r.Header.Get(remoteUserIDHeader); remoteUserID.MatchString(id) {
+		in.User = &RemoteUser{
+			ID:          id,
+			Name:        headerText(r.Header.Get(remoteUserNameHeader)),
+			DisplayName: headerText(r.Header.Get(remoteUserDisplayNameHeader)),
+		}
+	}
 	return in, true
+}
+
+// headerText trims a name from a header and caps its length, dropping control
+// characters, so it is safe to log and to show.
+func headerText(value string) string {
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(value))
+	if runes := []rune(value); len(runes) > 128 {
+		value = string(runes[:128])
+	}
+	return value
 }
 
 func isIngressProxy(peer netip.Addr) bool {

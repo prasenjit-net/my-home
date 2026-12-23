@@ -20,7 +20,7 @@ const allNavItems = [
 
 const appRepoUrl = 'https://github.com/prasenjit-net/my-home'
 
-/** The signed-in user, linking to their account settings, and a sign-out button. */
+/** The signed-in user, linking to their account settings, and a sign-out button for a local account. */
 function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
   const { user, signOut } = useAuth()
   return (
@@ -32,7 +32,8 @@ function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
           <span className="block text-xs text-gray-500 dark:text-slate-400">{user.role === 'admin' ? 'Admin' : 'User'}</span>
         </span>
       </NavLink>
-      <button
+      {/* Home Assistant signs its users in here, so only it can sign them out. */}
+      {user.source === 'local' && <button
         type="button"
         onClick={() => void signOut()}
         className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
@@ -40,7 +41,7 @@ function SignedInAs({ onNavigate }: { onNavigate: () => void }) {
         title="Sign out"
       >
         <LogOut className="h-4 w-4" />
-      </button>
+      </button>}
     </div>
   )
 }

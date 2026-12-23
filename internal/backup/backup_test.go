@@ -444,7 +444,7 @@ func TestBackedUpTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"acknowledgements", "notifications", "occurrences", "run_progress", "runs", "step_attempts",
+		"acknowledgements", "home_assistant_users", "notifications", "occurrences", "run_progress", "runs", "step_attempts",
 		"task_revisions", "task_templates", "tasks", "users",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -503,7 +503,7 @@ func TestBackupBeforeTheServerFirstStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Schema.Tasks != 0 || summary.Schema.Auth != 1 {
+	if summary.Schema.Tasks != 0 || summary.Schema.Auth != auth.DatabaseVersion() {
 		t.Fatalf("schema = %+v", summary.Schema)
 	}
 	target := newServer(t)

@@ -14,7 +14,8 @@ startup: application
 boot: auto
 watchdog: "http://[HOST]:[PORT:8080]/livez"
 # Opens in Home Assistant's sidebar for admins, already signed in to Home
-# Assistant. The port below is for a wall tablet or a browser outside Home
+# Assistant. my-home makes whoever opens it there an admin, so panel_admin
+# must stay true. The port below is for a wall tablet or a browser outside Home
 # Assistant: it is off until you give it a host port on the Network tab.
 ingress: true
 ingress_port: 8080

@@ -125,3 +125,34 @@ func TestIngressProxyOverride(t *testing.T) {
 		t.Error("the default stayed trusted despite the override")
 	}
 }
+
+func TestIngressRemoteUser(t *testing.T) {
+	t.Setenv(TokenEnv, "sup")
+	t.Setenv(IngressProxiesEnv, "")
+	const path = "/api/hassio_ingress/abcdEFGH1234"
+	withUser := func(remote, id string) *http.Request {
+		r := ingressRequest(remote, path)
+		r.Header.Set("X-Remote-User-Id", id)
+		r.Header.Set("X-Remote-User-Name", "  prasenjit ")
+		r.Header.Set("X-Remote-User-Display-Name", "Prasenjit\x00\n P")
+		return r
+	}
+
+	in, ok := FromRequest(withUser("172.30.32.2:1", "0123456789abcdef0123456789abcdef"))
+	if !ok || in.User == nil {
+		t.Fatalf("no user: %+v %v", in, ok)
+	}
+	if want := (RemoteUser{ID: "0123456789abcdef0123456789abcdef", Name: "prasenjit", DisplayName: "Prasenjit P"}); *in.User != want {
+		t.Errorf("user = %+v, want %+v", *in.User, want)
+	}
+
+	if in, _ := FromRequest(ingressRequest("172.30.32.2:1", path)); in.User != nil {
+		t.Errorf("a user without the header: %+v", in.User)
+	}
+	if in, _ := FromRequest(withUser("172.30.32.2:1", "has spaces; and more")); in.User != nil {
+		t.Errorf("a malformed ID was believed: %+v", in.User)
+	}
+	if in, ok := FromRequest(withUser("192.168.1.9:1", "0123456789abcdef0123456789abcdef")); ok || in.User != nil {
+		t.Error("the user header was believed from outside the proxy")
+	}
+}

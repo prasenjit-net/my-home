@@ -17,6 +17,8 @@ export interface MetaResponse {
   environment: string
   url: string
   uiProxy: string
+  /** my-home runs as a Home Assistant add-on, whose backups Home Assistant makes. */
+  addon?: boolean
   version: {
     version: string
     commit: string

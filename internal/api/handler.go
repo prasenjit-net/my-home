@@ -12,6 +12,7 @@ import (
 type Handler struct {
 	config  config.Config
 	version version.Info
+	addOn   bool
 }
 
 type healthResponse struct {
@@ -39,6 +40,9 @@ type metaResponse struct {
 	URL         string       `json:"url"`
 	UIProxy     string       `json:"uiProxy"`
 	Version     version.Info `json:"version"`
+	// AddOn says my-home runs as a Home Assistant add-on, so the UI leaves
+	// out what Home Assistant does instead, such as backups.
+	AddOn bool `json:"addon"`
 }
 
 func NewHandler(cfg config.Config, build version.Info) *Handler {
@@ -79,6 +83,7 @@ func (h *Handler) Meta(w http.ResponseWriter, r *http.Request) {
 		URL:         h.config.App.URL,
 		UIProxy:     h.config.UI.DevProxyURL,
 		Version:     h.version,
+		AddOn:       h.addOn,
 	})
 }
 

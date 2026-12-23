@@ -116,3 +116,56 @@ func TestRestoreThroughTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestNoBackupsInAnAddOn checks that an add-on leaves backups to Home
+// Assistant: an admin finds no backup or restore routes, and the UI is told.
+func TestNoBackupsInAnAddOn(t *testing.T) {
+	cfg := testConfig()
+	cfg.Tasks.DatabasePath = filepath.Join(t.TempDir(), "my-home.db")
+	app, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), version.Current(), Options{AddOn: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := app.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer app.Stop(ctx)
+	if _, err := app.auth.AddUser(ctx, "root", "Root", auth.RoleAdmin, testPassword, false); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.Handler()
+	serve := func(method, path string, body []byte, cookie *http.Cookie) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	login := serve(http.MethodPost, "/api/auth/login", []byte(`{"username":"root","password":"`+testPassword+`"}`), nil)
+	if login.Code != http.StatusOK {
+		t.Fatalf("sign in = %d %s", login.Code, login.Body)
+	}
+	cookie := login.Result().Cookies()[0]
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/admin/backup"},
+		{http.MethodPost, "/api/admin/restore"},
+		{http.MethodPost, "/api/admin/restore/abc"},
+		{http.MethodDelete, "/api/admin/restore/abc"},
+	} {
+		if res := serve(route.method, route.path, []byte(`{}`), cookie); res.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want %d", route.method, route.path, res.Code, http.StatusNotFound)
+		}
+	}
+	var meta struct {
+		AddOn bool `json:"addon"`
+	}
+	res := serve(http.MethodGet, "/api/meta", nil, cookie)
+	if err := json.Unmarshal(res.Body.Bytes(), &meta); err != nil || !meta.AddOn {
+		t.Errorf("meta = %d %s, want addon true", res.Code, res.Body)
+	}
+}

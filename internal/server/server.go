@@ -38,6 +38,8 @@ type Options struct {
 	UIFS    fs.FS
 	// Settings, when set, lets admins change the saved settings over the API.
 	Settings *api.SettingsOptions
+	// AddOn is set when my-home runs as a Home Assistant add-on.
+	AddOn bool
 	// Now replaces the task clock in tests.
 	Now func() time.Time
 }
@@ -220,7 +222,7 @@ func (a *App) Handler() http.Handler {
 	r.Use(a.hosts.Handler)
 	r.Use(securityHeaders(a.cfg, devProxy))
 
-	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Backups: a.backups, Stopping: a.stopping, Settings: a.options.Settings}))
+	r.Mount("/api", api.NewRouter(a.cfg, a.logger, a.build, api.Dependencies{Home: a.home, Tasks: a.tasks, Auth: a.auth, Backups: a.backups, Stopping: a.stopping, Settings: a.options.Settings, AddOn: a.options.AddOn}))
 
 	if devProxy {
 		r.Handle("/*", newDevProxy(a.cfg.UI.DevProxyURL, a.logger))

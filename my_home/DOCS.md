@@ -16,7 +16,7 @@ For a wall tablet, or a browser that isn't signed in to Home Assistant, give the
 
 ## Where things live
 
-Settings, keys, and the database are in the add-on's own data folder, which backups include. Backups stop the add-on briefly, so the database is copied consistently.
+Settings, keys, and the database are in the add-on's own data folder, which Home Assistant's backups include. Backups stop the add-on briefly, so the database is copied consistently. Back up and restore my-home there, under **Settings › System › Backups**: the add-on leaves out my-home's own **Backup** page, so the two can't overwrite each other.
 
 ## Network
 
